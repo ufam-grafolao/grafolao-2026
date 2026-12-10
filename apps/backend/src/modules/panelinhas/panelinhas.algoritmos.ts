@@ -9,6 +9,22 @@
 export const ORCAMENTO_PADRAO_MS = 30_000
 export const PERCENTIL_PADRAO = 90
 export const TAMANHO_MINIMO_PANELA = 3
+/**
+ * Piso do limiar no peso por contagem. Sem ele, com poucos jogos o percentil cai para 1
+ * acerto em comum e qualquer jogo muito acertado vira uma panela gigante (no núcleo, o
+ * pico de 16 no Matchday 3 são os 16 que acertaram Haiti 0×1 Escócia).
+ */
+export const LIMIAR_MINIMO_PADRAO = 3
+/** Peso normalizado: só compara pares que palpitaram juntos pelo menos estes jogos. */
+export const MIN_JOGOS_EM_COMUM_PADRAO = 10
+/** Quase-cliques: quantas ligações podem faltar para cada membro (k-plex com k = faltas + 1). */
+export const FALTAS_PADRAO = 1
+
+/**
+ * contagem   = número de jogos que os dois acertaram (favorece quem palpitou mais);
+ * normalizado = acertos em comum ÷ jogos que os dois palpitaram (taxa de concordância, 0–1).
+ */
+export type TipoPeso = 'contagem' | 'normalizado'
 
 // ─── Definição de acerto ──────────────────────────────────────────────────────
 //
@@ -86,6 +102,44 @@ export function pesosAcertosEmComum(acertadores: Map<string, string[]>): Map<str
 }
 
 /**
+ * Peso normalizado de cada par = jogos que os dois acertaram ÷ jogos que os dois
+ * palpitaram. Só entram pares com pelo menos `minJogosEmComum` jogos palpitados em comum
+ * e pelo menos 1 acerto em comum. Os jogos excluídos por `excluirAcimaDe` saem também
+ * do denominador.
+ */
+export function pesosNormalizados(
+  palpites: PalpiteAvaliado[],
+  opcoes: OpcoesSimilaridade = {},
+  minJogosEmComum: number = MIN_JOGOS_EM_COMUM_PADRAO
+): Map<string, number> {
+  const acertadores = acertadoresPorJogo(palpites, opcoes)
+  const acertos = pesosAcertosEmComum(acertadores)
+
+  // Com o filtro de jogos óbvios, só contam no denominador os jogos que sobraram
+  // (jogos sem nenhum acerto também contam: ninguém acertou, mas os dois palpitaram).
+  const excluidos = new Set<string>()
+  if (opcoes.excluirAcimaDe !== undefined) {
+    const todos = acertadoresPorJogo(palpites, { incluirBonus: opcoes.incluirBonus })
+    for (const jogoId of todos.keys()) if (!acertadores.has(jogoId)) excluidos.add(jogoId)
+  }
+  const palpiteiros = new Map<string, string[]>()
+  for (const p of palpites) {
+    if (excluidos.has(p.jogoId)) continue
+    const lista = palpiteiros.get(p.jogoId)
+    if (lista) lista.push(p.usuarioId)
+    else palpiteiros.set(p.jogoId, [p.usuarioId])
+  }
+  const emComum = pesosAcertosEmComum(palpiteiros)
+
+  const pesos = new Map<string, number>()
+  for (const [chave, n] of emComum) {
+    const a = acertos.get(chave) ?? 0
+    if (n >= minJogosEmComum && a > 0) pesos.set(chave, a / n)
+  }
+  return pesos
+}
+
+/**
  * Percentil pelo método do posto mais próximo (nearest-rank): o menor valor v tal que
  * pelo menos p% dos pesos são ≤ v. Sem pesos devolve Infinity (nenhuma aresta).
  */
@@ -102,37 +156,52 @@ export interface ArestaSimilaridade { a: string; b: string; peso: number }
 export interface GrafoSimilaridade {
   vertices: string[]
   arestas: ArestaSimilaridade[]
+  /** Limiar efetivo: o maior entre o percentil e o piso. */
   limiar: number
+  /** Limiar só pelo percentil, antes do piso (para mostrar quando o piso entrou). */
+  limiarPercentil: number
+  peso: TipoPeso
   /** Pesos positivos de todos os pares (antes do limiar), para inspecionar a distribuição. */
   pesos: number[]
 }
 
+export interface OpcoesGrafo extends OpcoesSimilaridade {
+  peso?: TipoPeso
+  /** Piso do limiar, só no peso por contagem. 0 ou 1 = sem piso. */
+  limiarMinimo?: number
+  /** Só no peso normalizado: mínimo de jogos palpitados em comum para comparar o par. */
+  minJogosEmComum?: number
+}
+
 /**
- * Grafo de similaridade restrito a `vertices`. Aresta se peso ≥ limiar (percentil p
- * dos pesos positivos entre os pares de `vertices`).
+ * Grafo de similaridade restrito a `vertices`. Aresta se peso ≥ limiar, com
+ * limiar = max(percentil p dos pesos positivos entre os pares de `vertices`, piso).
  */
 export function construirGrafoSimilaridade(
   vertices: string[],
   palpites: PalpiteAvaliado[],
   percentil: number = PERCENTIL_PADRAO,
-  opcoes: OpcoesSimilaridade = {}
+  opcoes: OpcoesGrafo = {}
 ): GrafoSimilaridade {
+  const { peso = 'contagem', limiarMinimo = 0, minJogosEmComum = MIN_JOGOS_EM_COMUM_PADRAO, ...similaridade } = opcoes
   const permitido = new Set(vertices)
-  const pesosPorPar = pesosAcertosEmComum(
-    acertadoresPorJogo(palpites.filter(p => permitido.has(p.usuarioId)), opcoes)
-  )
+  const doRecorte = palpites.filter(p => permitido.has(p.usuarioId))
+  const pesosPorPar = peso === 'normalizado'
+    ? pesosNormalizados(doRecorte, similaridade, minJogosEmComum)
+    : pesosAcertosEmComum(acertadoresPorJogo(doRecorte, similaridade))
   const pesos = [...pesosPorPar.values()]
-  const limiar = limiarPercentil(pesos, percentil)
+  const porPercentil = limiarPercentil(pesos, percentil)
+  const limiar = peso === 'contagem' ? Math.max(porPercentil, limiarMinimo) : porPercentil
 
   const arestas: ArestaSimilaridade[] = []
-  for (const [chave, peso] of pesosPorPar) {
-    if (peso >= limiar) {
+  for (const [chave, valor] of pesosPorPar) {
+    if (valor >= limiar) {
       const [a, b] = chave.split('|')
-      arestas.push({ a, b, peso })
+      arestas.push({ a, b, peso: valor })
     }
   }
   arestas.sort((x, y) => x.a.localeCompare(y.a) || x.b.localeCompare(y.b))
-  return { vertices: [...vertices].sort(), arestas, limiar, pesos }
+  return { vertices: [...vertices].sort(), arestas, limiar, limiarPercentil: porPercentil, peso, pesos }
 }
 
 // ─── Bron–Kerbosch com pivô e ordenação por degenerescência ──────────────────
@@ -235,6 +304,92 @@ export function cliquesMaximais(
   // Ordem estável da saída: maior primeiro, depois pelos ids.
   cliques.sort((a, b) => b.length - a.length || a.join('|').localeCompare(b.join('|')))
   return { cliques, completou: !estourou, tempoMs: Date.now() - inicio }
+}
+
+// ─── Quase-cliques: k-plex máximo ──────────────────────────────────────────────
+//
+// Pedido da orientadora (26/11/2026): as maiores panelas maximais se sobrepõem muito
+// (10 dos 13 se repetem nas cinco maiores), porque basta UM par abaixo do limiar para
+// quebrar uma clique. Uma quase-clique tolera algumas ligações faltando.
+//
+// Definição usada: k-plex (Seidman e Foster, 1978). Um conjunto S é k-plex se cada
+// membro está ligado a pelo menos |S| − k membros de S (contando ele mesmo como uma
+// "falta"). Aqui o parâmetro é `faltas` = k − 1: quantos OUTROS membros cada pessoa
+// pode não conhecer. faltas = 0 é a clique. Com |S| ≥ 2k − 1 o k-plex é conexo.
+//
+// Algoritmo: busca exata do k-plex MÁXIMO por ramificação e poda (branch and bound):
+//   - os candidatos ficam em ordem decrescente de grau (desempate pelo id), para achar
+//     cedo um conjunto grande e podar mais;
+//   - poda por tamanho: |S| + |candidatos| ≤ melhor já encontrado → volta;
+//   - redução por núcleo: um vértice com grau < melhor − faltas não pode estar num
+//     k-plex maior que o melhor, e é descartado dos candidatos;
+//   - cada candidato só fica se S ∪ {v} continua k-plex.
+// Problema NP-difícil no caso geral; com orçamento de tempo, como as cliques.
+// Não usa Bron–Kerbosch: aqui só interessa o maior grupo, não a lista de todos.
+
+export interface ResultadoQuaseClique {
+  /** Vazio se o maior k-plex tem menos de max(3, 2·faltas + 1) membros. */
+  membros: string[]
+  faltas: number
+  /** Pares de membros sem ligação dentro do grupo. */
+  ligacoesFaltando: number
+  completou: boolean
+  tempoMs: number
+}
+
+export function quaseCliqueMaxima(
+  vertices: string[],
+  arestas: { a: string; b: string }[],
+  faltas: number = FALTAS_PADRAO,
+  orcamentoMs: number = ORCAMENTO_PADRAO_MS
+): ResultadoQuaseClique {
+  const inicio = Date.now()
+  const adj = listaDeAdjacencia(vertices, arestas)
+  const ordem = [...vertices].sort((a, b) => adj.get(b)!.size - adj.get(a)!.size || a.localeCompare(b))
+  let melhor: string[] = []
+  let estourou = false
+
+  // Faltas de cada membro dentro de S (outros membros que ele não conhece).
+  const faltasEm = (v: string, S: string[]) => {
+    let n = 0
+    for (const u of S) if (u !== v && !adj.get(v)!.has(u)) n++
+    return n
+  }
+  const continuaKPlex = (S: string[], v: string) => {
+    if (faltasEm(v, S) > faltas) return false
+    for (const u of S) if (!adj.get(u)!.has(v) && faltasEm(u, S) + 1 > faltas) return false
+    return true
+  }
+
+  function ramificar(S: string[], candidatos: string[]) {
+    if (estourou) return
+    if (Date.now() - inicio > orcamentoMs) { estourou = true; return }
+    if (S.length > melhor.length) melhor = [...S]
+
+    // Redução por núcleo com o melhor atual.
+    const limite = melhor.length - faltas
+    const C = candidatos.filter(v => adj.get(v)!.size >= limite)
+    for (let i = 0; i < C.length; i++) {
+      if (S.length + (C.length - i) <= melhor.length) return
+      const v = C[i]
+      const novo = [...S, v]
+      const resto = C.slice(i + 1).filter(w => continuaKPlex(novo, w))
+      ramificar(novo, resto)
+      if (estourou) return
+    }
+  }
+
+  ramificar([], ordem)
+
+  // Abaixo de 2·faltas + 1 membros um k-plex pode ser desconexo (dois isolados são um
+  // 2-plex), e abaixo de 3 não é panela: nesses casos não há quase-clique.
+  const minimo = Math.max(TAMANHO_MINIMO_PANELA, 2 * faltas + 1)
+  const membros = melhor.length >= minimo ? [...melhor].sort() : []
+  let ligacoesFaltando = 0
+  for (let i = 0; i < membros.length; i++) {
+    for (let j = i + 1; j < membros.length; j++) if (!adj.get(membros[i])!.has(membros[j])) ligacoesFaltando++
+  }
+  return { membros, faltas, ligacoesFaltando, completou: !estourou, tempoMs: Date.now() - inicio }
 }
 
 // ─── Resumo das panelas ───────────────────────────────────────────────────────

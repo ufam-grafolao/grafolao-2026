@@ -19,7 +19,7 @@ import { COR_GRAFO, COR_NO_RECUADO, CORES_PANELA, movimentoReduzido } from '@/li
 import { rotuloRodadaApi } from '@/lib/rodada'
 import { useIsMobile } from '@/hooks/use-mobile'
 import { usePanelinhas, useSeriePanelinhas, type FiltrosPanelinhas } from '@/hooks/use-grafo-panelinhas'
-import type { NoPanelinhas, Panela, PanelinhasResponse } from '@/types/grafo-panelinhas'
+import type { NoPanelinhas, Panela, PanelinhasResponse, QuaseClique, TipoPeso } from '@/types/grafo-panelinhas'
 
 const ALTURA_PAINEL = 'h-[27rem] sm:h-[clamp(26rem,66vh,42rem)]'
 /** "Jogo óbvio": acertado por mais de 80% de quem palpitou (um dos cortes testados no backend) */
@@ -28,11 +28,27 @@ const CORTE_OBVIOS = 0.8
 const fmt = (v: number, casas = 0) =>
   v.toLocaleString('pt-BR', { minimumFractionDigits: casas, maximumFractionDigits: casas })
 
+/** Cor da quase-clique ao acender: fora da paleta das panelas (14,98:1 sobre o painel) */
+const COR_QUASE = COR_GRAFO.rotulo
+
+const NOME_PESO: Record<TipoPeso, string> = {
+  contagem: 'acertos em comum',
+  normalizado: 'taxa de concordância',
+}
+
+/** Peso de uma ligação no texto: "31 jogos" ou "57%" */
+const fmtPeso = (peso: TipoPeso, v: number) => (peso === 'contagem' ? `${fmt(v)} ${v === 1 ? 'jogo' : 'jogos'}` : `${fmt(v * 100)}%`)
+
+/** Panela acesa no grafo: índice entre as maiores ou a quase-clique */
+type Acesa = number | 'quase' | null
+
 export default function GrafoPanelinhasPage() {
   const [minPalpites, setMinPalpites] = useState(10)
   const [percentil, setPercentil] = useState(90)
   const [semObvios, setSemObvios] = useState(false)
-  const filtros: FiltrosPanelinhas = { minPalpites, percentil, excluirAcimaDe: semObvios ? CORTE_OBVIOS : undefined }
+  const [peso, setPeso] = useState<TipoPeso>('contagem')
+  const [faltas, setFaltas] = useState(1)
+  const filtros: FiltrosPanelinhas = { minPalpites, percentil, peso, faltas, excluirAcimaDe: semObvios ? CORTE_OBVIOS : undefined }
 
   return (
     <div className="flex flex-col gap-6">
@@ -54,6 +70,24 @@ export default function GrafoPanelinhasPage() {
             ]}
           />
           <ControleSegmentado
+            rotulo="Peso da ligação"
+            valor={peso}
+            onChange={setPeso}
+            opcoes={[
+              { valor: 'contagem', rotulo: 'Acertos em comum', detalhe: 'quantos jogos os dois acertaram' },
+              { valor: 'normalizado', rotulo: 'Taxa de concordância', detalhe: 'acertos em comum ÷ jogos que os dois palpitaram' },
+            ]}
+          />
+          <ControleSegmentado
+            rotulo="Quase-clique"
+            valor={faltas}
+            onChange={setFaltas}
+            opcoes={[
+              { valor: 1, rotulo: 'Falta até 1', detalhe: 'cada membro pode não estar ligado a 1 outro' },
+              { valor: 2, rotulo: 'Faltam até 2', detalhe: 'cada membro pode não estar ligado a 2 outros' },
+            ]}
+          />
+          <ControleSegmentado
             rotulo="Recorte de participantes"
             valor={minPalpites}
             onChange={setMinPalpites}
@@ -71,7 +105,7 @@ export default function GrafoPanelinhasPage() {
         </div>
       </header>
 
-      <LimiteDeErroGrafo key={`${minPalpites}-${percentil}-${semObvios}`} titulo="Não foi possível carregar as panelinhas">
+      <LimiteDeErroGrafo key={`${minPalpites}-${percentil}-${semObvios}-${peso}-${faltas}`} titulo="Não foi possível carregar as panelinhas">
         <ConteudoPanelinhas filtros={filtros} onVerCompleto={() => setMinPalpites(0)} />
       </LimiteDeErroGrafo>
     </div>
@@ -81,7 +115,7 @@ export default function GrafoPanelinhasPage() {
 function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPanelinhas; onVerCompleto: () => void }) {
   const consulta = usePanelinhas(filtros)
   const [noSelecionado, setNoSelecionado] = useState<string | null>(null)
-  const [panelaAcesa, setPanelaAcesa] = useState<number | null>(null)
+  const [panelaAcesa, setPanelaAcesa] = useState<Acesa>(null)
   const canvasRef = useRef<GrafoNaoDirigidoHandle>(null)
   const painelRef = useRef<HTMLDivElement>(null)
   const isMobile = useIsMobile()
@@ -92,13 +126,15 @@ function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPaneli
   const visual = useMemo(() => (dados ? montarVisual(dados, panelas) : null), [dados, panelas])
   const vazio = !carregando && (!dados || dados.nos.length === 0 || dados.arestas.length === 0)
 
-  const grupo: GrupoAceso | null = useMemo(
-    () =>
-      panelaAcesa !== null && panelas[panelaAcesa]
-        ? { membros: new Set(panelas[panelaAcesa].participantes.map((p) => p.id)), cor: CORES_PANELA[panelaAcesa] }
-        : null,
-    [panelaAcesa, panelas],
-  )
+  const grupo: GrupoAceso | null = useMemo(() => {
+    if (panelaAcesa === 'quase') {
+      const q = dados?.quaseClique
+      return q && q.tamanho > 0 ? { membros: new Set(q.participantes.map((p) => p.id)), cor: COR_QUASE } : null
+    }
+    return panelaAcesa !== null && panelas[panelaAcesa]
+      ? { membros: new Set(panelas[panelaAcesa].participantes.map((p) => p.id)), cor: CORES_PANELA[panelaAcesa] }
+      : null
+  }, [panelaAcesa, panelas, dados])
 
   const selecionar = (id: string | null) => {
     setNoSelecionado(id)
@@ -134,24 +170,26 @@ function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPaneli
             explicacao: 'Participantes no maior grupo em que todos estão ligados entre si.',
           },
           {
+            rotulo: 'Maior quase-clique',
+            valor: v(dados ? (dados.quaseClique.tamanho > 0 ? fmt(dados.quaseClique.tamanho) : '—') : '—'),
+            explicacao: dados
+              ? `Maior grupo em que cada um pode não estar ligado a até ${dados.quaseClique.faltas} ${dados.quaseClique.faltas === 1 ? 'outro' : 'outros'}.`
+              : 'Maior grupo em que quase todos estão ligados entre si.',
+          },
+          {
             rotulo: 'Panelas (3 ou mais)',
             valor: v(dados ? fmt(dados.totalPanelas) : '—'),
             explicacao: 'Grupos maximais: ninguém de fora se liga a todos eles.',
           },
           {
-            rotulo: `Média das ${dados?.k ?? 5} maiores`,
-            valor: v(dados ? fmt(dados.tamanhoMedioTopK, 1) : '—'),
-            explicacao: 'Tamanho médio das maiores panelas.',
-          },
-          {
             rotulo: 'Limiar usado',
-            valor: v(dados?.limiar != null ? `${fmt(dados.limiar)} jogos` : '—'),
-            explicacao: dados
-              ? `Percentil ${fmt(dados.percentil)}: um par se liga com ${dados.limiar ?? '—'} ou mais acertos em comum (de ${fmt(dados.jogosConsiderados)} jogos).`
-              : 'Acertos em comum para um par virar ligação.',
+            valor: v(dados?.limiar != null ? fmtPeso(dados.peso, dados.limiar) : '—'),
+            explicacao: dados ? explicarLimiar(dados) : 'Peso mínimo para um par virar ligação.',
           },
         ]}
       />
+
+      {dados && <Comparacao dados={dados} />}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <PainelGrafo ref={painelRef} className={`scroll-mt-2 ${ALTURA_PAINEL}`}>
@@ -160,7 +198,7 @@ function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPaneli
           ) : vazio || !visual ? (
             <PainelVazio
               titulo="Nenhuma ligação neste recorte"
-              descricao="Uma ligação aparece quando dois participantes acertaram juntos pelo menos o número de jogos do limiar."
+              descricao="Uma ligação aparece quando o peso do par (acertos em comum ou taxa de concordância) chega ao limiar."
               acao={filtros.minPalpites > 0 ? { rotulo: 'Ver todos os participantes', onClick: onVerCompleto } : undefined}
             />
           ) : (
@@ -175,7 +213,7 @@ function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPaneli
               legenda={[
                 { marca: <MarcaNo cor={CORES_PANELA[0]} />, texto: <><span className="text-grafo-texto">Cores:</span> as {panelas.length} maiores panelas</> },
                 { marca: <MarcaTamanho />, texto: 'Tamanho do nó = em quantas panelas aparece' },
-                { marca: <MarcaLinha cor={COR_GRAFO.rotulo} />, texto: 'Linha = acertaram juntos o limiar ou mais' },
+                { marca: <MarcaLinha cor={COR_GRAFO.rotulo} />, texto: `Linha = ${NOME_PESO[dados!.peso]} no limiar ou acima` },
               ]}
             />
           )}
@@ -190,7 +228,7 @@ function ConteudoPanelinhas({ filtros, onVerCompleto }: { filtros: FiltrosPaneli
           ) : no && !isMobile && dados ? (
             <DetalhePanelinha no={no} dados={dados} panelas={panelas} onSelecionar={selecionar} onAcender={setPanelaAcesa} />
           ) : (
-            <ListaPanelas panelas={panelas} acesa={panelaAcesa} onAcender={setPanelaAcesa} />
+            <ListaPanelas panelas={panelas} quase={dados?.quaseClique ?? null} acesa={panelaAcesa} onAcender={setPanelaAcesa} />
           )}
         </aside>
       </div>
@@ -230,13 +268,81 @@ function montarVisual(dados: PanelinhasResponse, panelas: Panela[]) {
   return { nos, arestas }
 }
 
-function ListaPanelas({ panelas, acesa, onAcender }: { panelas: Panela[]; acesa: number | null; onAcender: (i: number | null) => void }) {
+function explicarLimiar(dados: PanelinhasResponse) {
+  const limiar = dados.limiar
+  if (limiar == null) return 'Nenhum par neste recorte tem peso para virar ligação.'
+  if (dados.peso === 'normalizado') {
+    return `Percentil ${fmt(dados.percentil)}: um par se liga se acertou junto ${fmtPeso('normalizado', limiar)} ou mais dos jogos que os dois palpitaram (só pares com ${fmt(dados.minJogosEmComum ?? 0)} ou mais jogos em comum).`
+  }
+  const piso = dados.limiarPercentil != null && dados.limiarPercentil < limiar
+  return piso
+    ? `O percentil ${fmt(dados.percentil)} daria ${fmtPeso('contagem', dados.limiarPercentil!)}, abaixo do mínimo de ${fmt(dados.limiarMinimo ?? 0)}: vale o mínimo (de ${fmt(dados.jogosConsiderados)} jogos).`
+    : `Percentil ${fmt(dados.percentil)}: um par se liga com ${fmt(limiar)} ou mais acertos em comum (de ${fmt(dados.jogosConsiderados)} jogos).`
+}
+
+/** O mesmo recorte no outro peso, lado a lado (decisão de 03/12/2026: contagem + normalizado ao lado) */
+function Comparacao({ dados }: { dados: PanelinhasResponse }) {
+  const c = dados.comparacao
+  const atual = NOME_PESO[dados.peso]
+  const outro = NOME_PESO[c.peso]
+  return (
+    <p className="rounded-lg border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+      <strong className="font-semibold text-foreground">Lado a lado:</strong> com {atual}, a maior panela tem{' '}
+      <strong className="font-semibold text-foreground">{fmt(dados.cliqueMaxima.tamanho)}</strong>. Medindo por {outro}
+      {c.limiar != null && <> (limiar {fmtPeso(c.peso, c.limiar)})</>}, ela tem{' '}
+      <strong className="font-semibold text-foreground">{fmt(c.tamanhoMaximo)}</strong>
+      {c.tamanhoQuaseClique > 0 && <> e a maior quase-clique, {fmt(c.tamanhoQuaseClique)}</>}.{' '}
+      {c.peso === 'normalizado'
+        ? 'A taxa tira a vantagem de quem palpitou mais jogos.'
+        : 'A contagem favorece quem palpitou mais jogos.'}
+      {!c.completou && ' (parcial: a busca parou no limite de tempo)'}
+    </p>
+  )
+}
+
+function ListaPanelas({
+  panelas,
+  quase,
+  acesa,
+  onAcender,
+}: {
+  panelas: Panela[]
+  quase: QuaseClique | null
+  acesa: Acesa
+  onAcender: (i: Acesa) => void
+}) {
+  const quaseAtiva = acesa === 'quase'
   return (
     <div className="flex flex-col gap-3">
       <div>
         <h2 className="font-display text-2xl font-bold leading-tight">Maiores panelas</h2>
         <p className="mt-1 text-sm text-muted-foreground">Escolha uma para acender os membros no grafo.</p>
       </div>
+      {quase && quase.tamanho > 0 && (
+        <button
+          type="button"
+          aria-pressed={quaseAtiva}
+          onClick={() => onAcender(quaseAtiva ? null : 'quase')}
+          className={`flex min-h-11 w-full cursor-pointer items-start gap-3 rounded-lg border border-dashed px-3 py-2.5 text-left transition-[background-color,border-color] duration-150 hover:bg-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none ${
+            quaseAtiva ? 'border-primary bg-accent' : 'border-border'
+          }`}
+        >
+          <span className="grid size-8 shrink-0 place-items-center rounded-md bg-grafo-fundo font-display text-lg font-bold" style={{ color: COR_QUASE }} aria-hidden>
+            ≈
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-semibold">
+              Quase-clique: {quase.tamanho} participantes
+            </span>
+            <span className="block text-[13px] leading-snug text-muted-foreground">
+              {quase.ligacoesFaltando === 0
+                ? 'Todos ligados a todos. '
+                : `${quase.ligacoesFaltando === 1 ? 'Falta 1' : `Faltam ${quase.ligacoesFaltando}`} de ${(quase.tamanho * (quase.tamanho - 1)) / 2} ligações. `}
+              {quase.participantes.map((m) => m.nome).join(', ')}
+            </span>
+          </span>
+        </button>
+      )}
       {panelas.length === 0 ? (
         <p className="text-sm text-muted-foreground">Nenhuma panela com 3 ou mais participantes neste recorte.</p>
       ) : (
@@ -287,7 +393,7 @@ function DetalhePanelinha({
   dados: PanelinhasResponse
   panelas: Panela[]
   onSelecionar: (id: string | null) => void
-  onAcender: (i: number | null) => void
+  onAcender: (i: Acesa) => void
   mostrarFechar?: boolean
 }) {
   const nomes = useMemo(() => new Map(dados.nos.map((n) => [n.id, n.nome])), [dados.nos])
@@ -344,7 +450,7 @@ function DetalhePanelinha({
       )}
 
       <div>
-        <h3 className="text-sm font-semibold">Mais acertos em comum</h3>
+        <h3 className="text-sm font-semibold">{dados.peso === 'contagem' ? 'Mais acertos em comum' : 'Maior taxa de concordância'}</h3>
         {lacos.length === 0 ? (
           <p className="mt-1 text-sm text-muted-foreground">Nenhum par atinge o limiar com este participante.</p>
         ) : (
@@ -357,7 +463,7 @@ function DetalhePanelinha({
                   className="flex min-h-11 w-full cursor-pointer items-center justify-between gap-3 rounded-md px-2 text-left text-sm hover:bg-accent focus-visible:outline-2 focus-visible:outline-ring"
                 >
                   <span className="truncate">{nomes.get(l.id) ?? l.id}</span>
-                  <span className="shrink-0 font-semibold tabular-nums">{fmt(l.peso)} jogos</span>
+                  <span className="shrink-0 font-semibold tabular-nums">{fmtPeso(dados.peso, l.peso)}</span>
                 </button>
               </li>
             ))}
@@ -371,9 +477,13 @@ function DetalhePanelinha({
 function SecaoSerie({ filtros }: { filtros: FiltrosPanelinhas }) {
   const serie = useSeriePanelinhas(filtros)
   const pontos = serie.data ?? []
-  // Faixa do começo: enquanto o limiar fica em 1 (ou não há pares), quase todo par vira ligação
+  // Faixa do começo: rodadas em que o percentil ficaria em 1 acerto em comum (ou não há pares).
+  // No peso por contagem o piso entra no lugar dele; sem o piso, quase todo par viraria ligação.
   let fimFaixa = 0
-  while (fimFaixa < pontos.length && (pontos[fimFaixa].limiar ?? 0) <= 1) fimFaixa++
+  if (filtros.peso === 'contagem') {
+    while (fimFaixa < pontos.length && (pontos[fimFaixa].limiarPercentil ?? 0) <= 1) fimFaixa++
+  }
+  const outro = NOME_PESO[filtros.peso === 'contagem' ? 'normalizado' : 'contagem']
   const avisos = new Set(pontos.flatMap((p, i) => (p.completou ? [] : [i])))
 
   return (
@@ -381,7 +491,8 @@ function SecaoSerie({ filtros }: { filtros: FiltrosPanelinhas }) {
       <div>
         <h2 id="titulo-serie" className="font-display text-2xl font-bold leading-tight">Panelas ao longo da Copa</h2>
         <p className="mt-1 max-w-[70ch] text-sm text-muted-foreground">
-          Cada ponto usa os jogos acumulados até aquela rodada, com o mesmo limiar e recorte escolhidos acima.
+          Cada ponto usa os jogos acumulados até aquela rodada, com o mesmo percentil e recorte escolhidos acima. O limiar
+          de cada rodada aparece ao passar o mouse e na tabela.
         </p>
       </div>
       {serie.isLoading ? (
@@ -393,16 +504,20 @@ function SecaoSerie({ filtros }: { filtros: FiltrosPanelinhas }) {
       ) : (
         <>
           <GraficoLinhas
-            titulo={`Tamanho da maior panela e média das 5 maiores em ${pontos.length} rodadas, em ordem de data.`}
-            rotulosX={pontos.map((p) => rotuloRodadaApi(p.rodada))}
+            titulo={`Tamanho da maior panela, da maior quase-clique e da maior panela por ${outro} em ${pontos.length} rodadas, em ordem de data.`}
+            rotulosX={pontos.map((p) => {
+              const r = rotuloRodadaApi(p.rodada)
+              return { ...r, longo: p.limiar != null ? `${r.longo} · limiar ${fmtPeso(filtros.peso, p.limiar)}` : r.longo }
+            })}
             series={[
               { rotulo: 'Maior panela', cor: 'var(--chart-1)', valores: pontos.map((p) => p.tamanhoMaximo) },
-              { rotulo: 'Média das 5 maiores', cor: 'var(--chart-2)', valores: pontos.map((p) => p.tamanhoMedioTopK), tracejada: true },
+              { rotulo: 'Maior quase-clique', cor: 'var(--chart-2)', valores: pontos.map((p) => p.tamanhoQuaseClique || null) },
+              { rotulo: `Maior panela por ${outro}`, cor: 'var(--chart-3)', valores: pontos.map((p) => p.comparacao.tamanhoMaximo), tracejada: true },
             ]}
             formatar={(x) => fmt(x, Number.isInteger(x) ? 0 : 1)}
             faixaInicial={{
               fim: fimFaixa,
-              nota: 'Primeiras rodadas, pouco informativas: com poucos jogos quase todo par tem 1 acerto em comum, o limiar fica em 1 e as panelas incham.',
+              nota: 'Primeiras rodadas: com poucos jogos quase todo par tem 1 acerto em comum e o percentil cairia para 1. Aqui vale o mínimo de acertos, por isso quase não há panelas.',
             }}
             avisos={avisos}
           />
