@@ -361,7 +361,15 @@ export interface OpcoesArestas {
   considerarAusencia: boolean
 }
 
-export function arestasDeConfrontos(base: BaseConfrontos, opcoes: OpcoesArestas): ConfrontoAgregado[] {
+/**
+ * Confrontos brutos (um por par em cada jogo), já com a regra da ausência se pedida.
+ * É a base de arestasDeConfrontos e do caminho temporal, que precisa saber o jogo
+ * de cada vitória.
+ */
+export function confrontosBrutos(
+  base: BaseConfrontos,
+  opcoes: OpcoesArestas
+): { jogoId: string; vencedorId: string; perdedorId: string }[] {
   const rodadas = opcoes.rodadas === undefined ? undefined : new Set(opcoes.rodadas)
   const permitido = (id: string) => !opcoes.idsPermitidos || opcoes.idsPermitidos.has(id)
 
@@ -379,17 +387,22 @@ export function arestasDeConfrontos(base: BaseConfrontos, opcoes: OpcoesArestas)
 
   // push um a um (e não push(...lista)): com a ausência são centenas de milhares de
   // confrontos, e espalhá-los como argumentos estoura a pilha.
-  const brutos: { vencedorId: string; perdedorId: string }[] = []
+  const brutos: { jogoId: string; vencedorId: string; perdedorId: string }[] = []
   for (const jogo of jogos) {
     const doJogo = palpitesPorJogo.get(jogo.id) ?? []
-    for (const c of gerarConfrontosDoJogo(doJogo)) brutos.push(c)
+    for (const c of gerarConfrontosDoJogo(doJogo)) brutos.push({ jogoId: jogo.id, vencedorId: c.vencedorId, perdedorId: c.perdedorId })
     if (opcoes.considerarAusencia && doJogo.length > 0) {
-      for (const c of gerarConfrontosDeAusencia(jogo, doJogo, usuarios)) brutos.push(c)
+      for (const c of gerarConfrontosDeAusencia(jogo, doJogo, usuarios)) {
+        brutos.push({ jogoId: jogo.id, vencedorId: c.vencedorId, perdedorId: c.perdedorId })
+      }
     }
   }
+  return brutos
+}
 
+export function arestasDeConfrontos(base: BaseConfrontos, opcoes: OpcoesArestas): ConfrontoAgregado[] {
   // Ordem fixa (por id): detecção de ciclos e caminho mais longo dependem da ordem de visita.
-  return agregarSaldo(brutos).sort(
+  return agregarSaldo(confrontosBrutos(base, opcoes)).sort(
     (a, b) => a.vencedorId.localeCompare(b.vencedorId) || a.perdedorId.localeCompare(b.perdedorId)
   )
 }

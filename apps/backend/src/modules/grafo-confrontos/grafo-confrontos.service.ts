@@ -3,6 +3,8 @@ import type {
   GrafoConfrontosResponse,
   CicloResponse,
   CaminhoMaisLongoResponse,
+  CaminhoTemporalResponse,
+  ConectividadeResponse,
   EvolucaoRodadaResponse,
   ResultadoCaminhoMaisLongo,
 } from './grafo-confrontos.schema.js'
@@ -10,11 +12,16 @@ import {
   ORCAMENTO_PADRAO_MS,
   agregarSaldo,
   calcularPageRank,
-  caminhoMaisLongo,
   detectarCiclos,
   arestasDeConfrontos,
+  confrontosBrutos,
   gerarConfrontosDoJogo,
 } from './grafo-confrontos.algoritmos.js'
+import {
+  caminhoMaisLongoComLimite,
+  caminhoTemporalMaisLongo,
+  resumoConectividade,
+} from './grafo-confrontos.conectividade.js'
 import type { BaseConfrontos, ConfrontoAgregado } from './grafo-confrontos.algoritmos.js'
 import { ordenarRodadasPorData } from '../../shared/utils/ordenar-rodadas.js'
 
@@ -178,17 +185,91 @@ export async function buscarCaminhoMaisLongo(
   const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
   const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
 
-  const { caminhoIds, completou, tempoMs } = caminhoMaisLongo(
-    vertices,
-    arestas,
-    orcamentoMs ?? ORCAMENTO_PADRAO_MS
+  // Inserção + backtracking, com limite superior pela PD no grafo condensado
+  // (grafo-confrontos.conectividade.ts). `completou` continua significando
+  // "ótimo garantido", agora também quando o caminho atinge o limite.
+  const r = caminhoMaisLongoComLimite(vertices, arestas, orcamentoMs ?? ORCAMENTO_PADRAO_MS)
+
+  return {
+    participantes: r.caminhoIds.map(id => mapaNomes.get(id) ?? id),
+    tamanho: r.caminhoIds.length,
+    completou: r.otimoProvado,
+    limiteSuperior: r.limiteSuperior,
+    tempoMs: r.tempoMs,
+  }
+}
+
+/**
+ * Conectividade do grafo dirigido: componentes fortemente conexas, κ e corte
+ * mínimo da maior delas, e quem fica acima/abaixo dela no grafo condensado.
+ */
+export async function buscarConectividade(
+  rodada?: string,
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
+): Promise<ConectividadeResponse> {
+  const usuarios = await buscarUsuariosFiltrados(minPalpites)
+  const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
+  const nome = (id: string) => mapaNomes.get(id) ?? id
+  const vertices = usuarios.map(u => u.id)
+  const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
+  const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
+
+  // Quem não tem nenhuma aresta (ex.: cadastrou depois de todos os jogos do recorte)
+  // não entra: viraria uma componente trivial sem significado.
+  const comAresta = new Set(arestas.flatMap(a => [a.vencedorId, a.perdedorId]))
+  const r = resumoConectividade(vertices.filter(v => comAresta.has(v)), arestas)
+
+  return {
+    totalComponentes: r.componentes.length,
+    tamanhosComponentes: r.componentes.map(c => c.length),
+    maiorComponente: {
+      tamanho: r.maior.tamanho,
+      kappa: r.maior.kappa,
+      grauMinimo: r.maior.grauMinimo,
+      corteMinimo: r.maior.corteMinimo.map(nome),
+      par: r.maior.par ? { de: nome(r.maior.par.de), para: nome(r.maior.par.para) } : null,
+    },
+    acima: r.acima.map(nome),
+    abaixo: r.abaixo.map(nome),
+    separados: r.separados.map(nome),
+    tempoMs: r.maior.tempoMs,
+  }
+}
+
+/**
+ * Corrente de vitórias mais longa no tempo (PD): "A venceu B num jogo, B venceu C
+ * num jogo posterior…". criterio = 'jogo' (horário de início) ou 'rodada'.
+ */
+export async function buscarCaminhoTemporal(
+  criterio: 'jogo' | 'rodada' = 'jogo',
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
+): Promise<CaminhoTemporalResponse> {
+  const usuarios = await buscarUsuariosFiltrados(minPalpites)
+  const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
+  const idsPermitidos = minPalpites > 0 ? new Set(usuarios.map(u => u.id)) : undefined
+  const base = await carregarBaseConfrontos()
+
+  const jogoPorId = new Map(base.jogos.map(j => [j.id, j]))
+  const indiceRodada = new Map(ordenarRodadasPorData(base.jogos).map((r, i) => [r, i]))
+  const instante = (jogoId: string) => {
+    const jogo = jogoPorId.get(jogoId)!
+    return criterio === 'rodada' ? indiceRodada.get(jogo.rodada)! : new Date(jogo.dataHora).getTime()
+  }
+
+  const r = caminhoTemporalMaisLongo(
+    confrontosBrutos(base, { idsPermitidos, considerarAusencia })
+      .map(c => ({ vencedorId: c.vencedorId, perdedorId: c.perdedorId, instante: instante(c.jogoId) }))
   )
 
   return {
-    participantes: caminhoIds.map(id => mapaNomes.get(id) ?? id),
-    tamanho: caminhoIds.length,
-    completou,
-    tempoMs,
+    criterio,
+    participantes: r.caminhoIds.map(id => mapaNomes.get(id) ?? id),
+    elos: r.elos,
+    maximoPossivel: r.maximoPossivel,
+    saturou: r.saturou,
+    participantesDistintos: r.participantesDistintos,
   }
 }
 

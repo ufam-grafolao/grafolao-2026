@@ -4,6 +4,8 @@ import {
   buscarCiclos,
   buscarCaminhoMaisLongo,
   buscarEvolucaoPorRodada,
+  buscarConectividade,
+  buscarCaminhoTemporal,
 } from './grafo-confrontos.service.js'
 import { lerBooleano } from '../../shared/utils/query.js'
 
@@ -62,4 +64,26 @@ export async function evolucaoController(
 ) {
   const evolucao = await buscarEvolucaoPorRodada(lerBooleano(request.query.considerarAusencia, true))
   return reply.send(evolucao)
+}
+// ─── GET /grafos/confrontos/conectividade?rodada=…&minPalpites=10 ─────────────
+
+export async function conectividadeController(
+  request: FastifyRequest<{ Querystring: { rodada?: string; minPalpites?: string; considerarAusencia?: string } }>,
+  reply: FastifyReply
+) {
+  const minPalpites = request.query.minPalpites ? Number(request.query.minPalpites) : 0
+  const considerarAusencia = lerBooleano(request.query.considerarAusencia, true)
+  return reply.send(await buscarConectividade(request.query.rodada, minPalpites, considerarAusencia))
+}
+
+// ─── GET /grafos/confrontos/caminho-temporal?criterio=jogo|rodada&minPalpites=10 ──
+
+export async function caminhoTemporalController(
+  request: FastifyRequest<{ Querystring: { criterio?: string; minPalpites?: string; considerarAusencia?: string } }>,
+  reply: FastifyReply
+) {
+  const criterio = request.query.criterio === 'rodada' ? 'rodada' : 'jogo'
+  const minPalpites = request.query.minPalpites ? Number(request.query.minPalpites) : 0
+  const considerarAusencia = lerBooleano(request.query.considerarAusencia, true)
+  return reply.send(await buscarCaminhoTemporal(criterio, minPalpites, considerarAusencia))
 }
