@@ -126,6 +126,8 @@ export interface RodadaZebra {
   rodada: string
   jogos: number
   zebras: number
+  /** Média da diferença de todos os jogos da rodada (não depende do limiar) */
+  surpresaMedia: number
   zebraDaRodada: JogoZebra | null
   quemMaisZebrou: LinhaZebrou[]
 }

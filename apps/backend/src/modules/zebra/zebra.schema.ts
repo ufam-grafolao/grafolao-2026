@@ -115,6 +115,7 @@ export interface DistribuicaoZebraResponse {
     rodada: string
     jogos: number
     zebras: number
+    surpresaMedia: number
     zebraDaRodada: JogoZebra | null
     quemMaisZebrou: LinhaZebrou[]
   }[]
@@ -224,7 +225,7 @@ export const distribuicaoZebraResponseSchema = {
         items: {
           type: 'object',
           properties: {
-            rodada: texto, jogos: inteiro, zebras: inteiro,
+            rodada: texto, jogos: inteiro, zebras: inteiro, surpresaMedia: numero,
             zebraDaRodada: { anyOf: [jogoZebraSchema, { type: 'null' }] },
             quemMaisZebrou: { type: 'array', items: { type: 'object', properties: zebrouProps } },
           },

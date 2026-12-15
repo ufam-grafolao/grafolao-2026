@@ -21,6 +21,7 @@ import {
   zebrasPorSelecao,
   type JogoAnalisado,
   type JogoParaZebra,
+  posicoesDeCompeticao,
 } from './zebra.distribuicao.js'
 import type {
   DetalheJogoZebraResponse,
@@ -232,9 +233,10 @@ export async function buscarDistribuicaoZebra(params: {
       rodada: r.rodada,
       jogos: r.jogos,
       zebras: r.zebras.length,
+      surpresaMedia: r.surpresaMedia,
       zebraDaRodada: r.zebras[0] ? paraResposta(r.zebras[0]) : null,
       quemMaisZebrou: r.quemMaisZebrou.slice(0, 10).map(l => ({ ...l, ...quem(l.usuarioId) })),
     })),
-    ranking: rankingGeralZebras(analisados, params.minZebras).map((l, i) => ({ ...l, ...quem(l.usuarioId), posicao: i + 1 })),
+    ranking: posicoesDeCompeticao(rankingGeralZebras(analisados, params.minZebras)).map(l => ({ ...l, ...quem(l.usuarioId) })),
   }
 }

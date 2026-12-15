@@ -3,6 +3,7 @@ import { ChevronDown } from 'lucide-react'
 import { Skeleton } from '@/components/ui/skeleton'
 import { GradeMetricas } from '@/components/grafo/cartao-metrica'
 import { ControleSegmentado } from '@/components/grafo/controle-segmentado'
+import { GraficoBarrasLinha } from '@/components/grafo/grafico-barras-linha'
 import { LimiteDeErroGrafo } from '@/components/grafo/estados-grafo'
 import { rotuloRodadaApi } from '@/lib/rodada'
 import { useDistribuicaoZebra } from '@/hooks/use-grafo-zebra'
@@ -94,6 +95,7 @@ function ConteudoZebra({ limiar }: { limiar: number }) {
         ]}
       />
 
+      <SecaoEvolucao rodadas={d?.rodadas ?? []} carregando={carregando} />
       <SecaoZebras zebras={d?.zebras ?? []} carregando={carregando} />
       <SecaoSelecoes selecoes={d?.selecoes ?? []} carregando={carregando} />
       <SecaoRodadas rodadas={d?.rodadas ?? []} carregando={carregando} />
@@ -121,6 +123,54 @@ function BotaoVerTodos({ todos, onAlternar, total, rotuloTodos }: { todos: boole
       {todos ? `Mostrar só ${rotuloTodos === 'zebras' ? 'as 10 primeiras' : 'os 10 primeiros'}` : `Ver ${rotuloTodos === 'zebras' ? 'todas as' : 'todos os'} ${fmt(total)}`}
       <ChevronDown className={`size-4 transition-transform motion-reduce:transition-none ${todos ? 'rotate-180' : ''}`} aria-hidden />
     </button>
+  )
+}
+
+// ─── Evolução por rodada
+
+const MIN_JOGOS_RODADA = 5
+
+/** Rótulo curto do eixo: R1, R2, R3 nos grupos; nome curto da fase no mata-mata. */
+function rotuloCurtoRodada(rodada: string): string {
+  const m = /^Rodada (\d+)$/.exec(rodada)
+  return m ? `R${m[1]}` : rotuloRodadaApi(rodada).curto
+}
+
+function SecaoEvolucao({ rodadas, carregando }: { rodadas: DistribuicaoZebraResponse['rodadas']; carregando: boolean }) {
+  const pontos = rodadas.map((r) => ({
+    rotulo: { curto: rotuloCurtoRodada(r.rodada), longo: rotuloRodada(r.rodada) },
+    barra: r.jogos > 0 ? r.zebras / r.jogos : 0,
+    rotuloBarra: `${r.zebras} de ${r.jogos}`,
+    linha: r.surpresaMedia,
+    esmaecida: r.jogos < MIN_JOGOS_RODADA,
+  }))
+  const resumo = pontos.map((p) => `${p.rotulo.longo}: ${p.rotuloBarra} zebras (${pct(p.barra)}), surpresa média ${fmt(p.linha, 2)}`).join('; ')
+
+  return (
+    <section aria-labelledby="titulo-evolucao" className="flex flex-col gap-3 rounded-xl border border-border bg-card p-5">
+      <div>
+        <h2 id="titulo-evolucao" className="font-display text-2xl font-bold leading-tight">Evolução por rodada</h2>
+        <p className="mt-1 max-w-[75ch] text-sm text-muted-foreground">
+          Barras: parte dos jogos da rodada que virou zebra. Linha: surpresa média, a diferença média entre o favorito e o
+          que aconteceu em todos os jogos da rodada (0 = os favoritos venceram sempre).
+        </p>
+      </div>
+      {carregando ? (
+        <Esqueleto linhas={6} />
+      ) : pontos.length === 0 ? (
+        <p className="text-sm text-muted-foreground">Nenhuma rodada encerrada ainda.</p>
+      ) : (
+        <GraficoBarrasLinha
+          pontos={pontos}
+          nomeBarra="Jogos que viraram zebra"
+          nomeLinha="Surpresa média"
+          notaEsmaecida={`Poucos jogos (menos de ${MIN_JOGOS_RODADA}): a porcentagem oscila muito`}
+          titulo={`Evolução das zebras por rodada. ${resumo}.`}
+          formatarBarra={pct}
+          formatarLinha={(v) => fmt(v, 2)}
+        />
+      )}
+    </section>
   )
 }
 

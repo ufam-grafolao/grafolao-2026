@@ -9,6 +9,7 @@ import {
   zebrasPorSelecao,
   type JogoParaZebra,
   type PalpiteResultado,
+  posicoesDeCompeticao,
 } from '../../src/modules/zebra/zebra.distribuicao.js'
 
 // Palpites mínimos: C = 1×0 (casa), E = 1×1 (empate), V = 0×1 (visitante).
@@ -305,6 +306,40 @@ describe('resumirRodadas', () => {
   })
 })
 
+describe('resumirRodadas: surpresaMedia', () => {
+  it('é a média da diferença de todos os jogos da rodada, zebras ou não', () => {
+    // R1: j1 dif 0,6 e j2 dif 0,6 → 0,6. R2: j3 favorito venceu → 0.
+    const analisados = analisarJogos([
+      jogo('j1', 'R1', grupo(8, 0, 2), REAL_VISITANTE, 1),
+      jogo('j2', 'R1', grupo(48, 0, 12), REAL_VISITANTE, 2),
+      jogo('j3', 'R2', grupo(4, 0, 1), REAL_CASA, 3),
+    ])
+    const [r1, r2] = resumirRodadas(analisados, ['R1', 'R2'])
+    expect(r1.surpresaMedia).toBeCloseTo(0.6)
+    expect(r2.surpresaMedia).toBe(0)
+  })
+
+  it('rodada sem zebra pode ter surpresa média > 0', () => {
+    // j4: 6 casa × 4 visitante, deu visitante → dif 0,2 (abaixo do limiar); j5: favorito venceu → 0.
+    const analisados = analisarJogos([
+      jogo('j4', 'R3', grupo(6, 0, 4), REAL_VISITANTE, 4),
+      jogo('j5', 'R3', grupo(5, 0, 0), REAL_CASA, 5),
+    ])
+    const [r3] = resumirRodadas(analisados, ['R3'])
+    expect(r3.zebras).toEqual([])
+    expect(r3.surpresaMedia).toBeCloseTo(0.1)
+  })
+
+  it('não muda com o limiar (só as zebras mudam)', () => {
+    const jogos = [jogo('j4', 'R3', grupo(6, 0, 4), REAL_VISITANTE, 4), jogo('j5', 'R3', grupo(5, 0, 0), REAL_CASA, 5)]
+    const [baixo] = resumirRodadas(analisarJogos(jogos, 0.1), ['R3'])
+    const [alto] = resumirRodadas(analisarJogos(jogos, 0.7), ['R3'])
+    expect(baixo.zebras).toHaveLength(1)
+    expect(alto.zebras).toHaveLength(0)
+    expect(baixo.surpresaMedia).toBeCloseTo(alto.surpresaMedia)
+  })
+})
+
 describe('rankingGeralZebras', () => {
   // 3 jogos, todos zebra (4 ou 5 casa × 1 visitante; real 0×1, dif ≥ 0,8):
   //   j1: a, b, c, d, f casa; e visitante  → só e acerta
@@ -366,5 +401,24 @@ describe('rodadaDoBolao', () => {
     expect(rodadaDoBolao('Matchday 14')).toBe('Rodada 3')
     expect(rodadaDoBolao('Matchday 17')).toBe('Rodada 3')
     expect(rodadaDoBolao('Round of 32')).toBe('Round of 32')
+  })
+})
+
+describe('posicoesDeCompeticao', () => {
+  const l = (a: number, p: number, f: number) => ({ zebrasAcertadas: a, zebrasPalpitadas: p, forcaAcertada: f })
+
+  it('dá a mesma posição a empates e pula a seguinte (1, 1, 3)', () => {
+    const r = posicoesDeCompeticao([l(2, 9, 1.01), l(2, 9, 1.01 + 1e-12), l(2, 10, 1.12), l(1, 5, 0.5)])
+    expect(r.map(x => x.posicao)).toEqual([1, 1, 3, 4])
+  })
+
+  it('não empata quando só a força difere', () => {
+    expect(posicoesDeCompeticao([l(2, 9, 1.01), l(2, 9, 1.0)]).map(x => x.posicao)).toEqual([1, 2])
+  })
+
+  it('mantém a ordem e os campos das linhas', () => {
+    const r = posicoesDeCompeticao([{ ...l(1, 5, 0.3), id: 'b' }, { ...l(1, 5, 0.3), id: 'a' }])
+    expect(r.map(x => x.id)).toEqual(['b', 'a'])
+    expect(posicoesDeCompeticao([])).toEqual([])
   })
 })

@@ -195,6 +195,8 @@ export interface LinhaZebrouRodada {
 export interface ResumoRodada {
   rodada: string
   jogos: number
+  /** Média da diferença de TODOS os jogos da rodada (0 quando o favorito venceu); não depende do limiar. */
+  surpresaMedia: number
   zebras: JogoAnalisado[]
   quemMaisZebrou: LinhaZebrouRodada[]
 }
@@ -239,6 +241,7 @@ export function resumirRodadas(analisados: JogoAnalisado[], ordemRodadas: string
       return {
         rodada,
         jogos: doRodada.length,
+        surpresaMedia: doRodada.reduce((soma, a) => soma + a.diferenca, 0) / doRodada.length,
         zebras: doRodada.filter(a => a.zebra).sort(compararZebras),
         quemMaisZebrou: [...contarZebrasPorParticipante(doRodada).values()]
           .filter(l => l.zebrasAcertadas > 0)
@@ -258,4 +261,21 @@ export function rankingGeralZebras(analisados: JogoAnalisado[], minZebras = MIN_
     .filter(l => l.zebrasPalpitadas >= minZebras)
     .map(l => ({ ...l, taxa: l.zebrasAcertadas / l.zebrasPalpitadas }))
     .sort((x, y) => y.taxa - x.taxa || compararZebrou(x, y))
+}
+
+type LinhaComparavel = { zebrasAcertadas: number; zebrasPalpitadas: number; forcaAcertada: number }
+
+// Posição de competição ("1, 1, 3"): quem empata em acertadas, palpitadas e força
+// somada divide a posição com quem vem antes. A ordem das linhas não muda.
+export function posicoesDeCompeticao<T extends LinhaComparavel>(linhas: T[]): (T & { posicao: number })[] {
+  const saida: (T & { posicao: number })[] = []
+  linhas.forEach((l, i) => {
+    const a = saida[i - 1]
+    const empata = a !== undefined &&
+      a.zebrasAcertadas === l.zebrasAcertadas &&
+      a.zebrasPalpitadas === l.zebrasPalpitadas &&
+      Math.abs(a.forcaAcertada - l.forcaAcertada) < 1e-9
+    saida.push({ ...l, posicao: empata ? a.posicao : i + 1 })
+  })
+  return saida
 }
