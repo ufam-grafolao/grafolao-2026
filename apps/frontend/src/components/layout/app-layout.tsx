@@ -237,7 +237,7 @@ export function AppLayout() {
           </header>
           <PalpitesEspeciaisBanner />
           <MataMataModal />
-          <main id="conteudo" tabIndex={-1} className="flex-1 overflow-auto p-4 outline-none sm:p-6">
+          <main id="conteudo" tabIndex={-1} className="relative flex-1 overflow-auto p-4 outline-none sm:p-6">
             {/* Uma página que falha mostra o erro aqui; menu e cabeçalho continuam. Reinicia ao trocar de rota. */}
             <LimiteDeErro key={pathname} fallback={(tentarDeNovo) => <ErroPagina onTentarDeNovo={tentarDeNovo} />}>
               <Outlet />
