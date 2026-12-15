@@ -50,7 +50,7 @@ export default function SobrePage() {
             { nome: 'Grafo de Confrontos', desc: 'Duelo de Palpiteiros' },
             { nome: 'Cliques e Panelinhas', desc: 'Comunidades Máximas' },
             { nome: 'Redes de Similaridades', desc: 'Laços de Palpites' },
-            { nome: 'Aventura da Zebra', desc: 'MST da Divergência' },
+            { nome: 'Aventura da Zebra', desc: 'Jogos em que o favorito dos palpites não venceu' },
             { nome: 'Caminho Mínimo para o Título', desc: '' },
           ].map(f => (
             <li

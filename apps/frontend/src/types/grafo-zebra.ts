@@ -76,3 +76,66 @@ export interface DetalheJogoZebraResponse {
   pesoTotal: number
   ousadosQueAcertaram: PalpiteNoJogo[]
 }
+
+// ─── Zebra pela distribuição dos palpites (GET /grafos/zebra/distribuicao)
+
+export type ResultadoJogo = 'CASA' | 'EMPATE' | 'VISITANTE'
+
+export interface PessoaZebra {
+  usuarioId: string
+  nome: string
+  avatarUrl: string | null
+}
+
+export interface JogoZebra {
+  id: string
+  rodada: string
+  dataHora: string
+  timeCasa: string | null
+  timeVisitante: string | null
+  golsCasa: number
+  golsVisitante: number
+  /** decidido nos pênaltis: conta como empate */
+  penalti: boolean
+  palpiteiros: number
+  contagem: Record<ResultadoJogo, number>
+  favorito: ResultadoJogo
+  resultadoReal: ResultadoJogo
+  /** fração do favorito − fração do resultado real */
+  diferenca: number
+  /** separação dos intervalos de Wilson 95% */
+  forca: number
+  acertaram: PessoaZebra[]
+}
+
+export interface LinhaZebrou extends PessoaZebra {
+  zebrasAcertadas: number
+  zebrasPalpitadas: number
+  forcaAcertada: number
+}
+
+export interface SelecaoZebra {
+  time: string
+  surpresas: number
+  forcaSurpresas: number
+  decepcoes: number
+  forcaDecepcoes: number
+}
+
+export interface RodadaZebra {
+  rodada: string
+  jogos: number
+  zebras: number
+  zebraDaRodada: JogoZebra | null
+  quemMaisZebrou: LinhaZebrou[]
+}
+
+export interface DistribuicaoZebraResponse {
+  limiar: number
+  minZebras: number
+  jogosConsiderados: number
+  zebras: JogoZebra[]
+  selecoes: SelecaoZebra[]
+  rodadas: RodadaZebra[]
+  ranking: (LinhaZebrou & { taxa: number; posicao: number })[]
+}

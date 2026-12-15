@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiFetch } from '@/lib/api-client'
 import type {
   DetalheJogoZebraResponse,
+  DistribuicaoZebraResponse,
   MetricaOusadia,
   MstAgregadaResponse,
   RankingZebraResponse,
@@ -36,5 +37,14 @@ export function useJogoZebra(jogoId: string | null, ousadia: MetricaOusadia) {
     staleTime: 5 * 60 * 1000,
     throwOnError: false, // 404 (jogo não encerrado) e falhas ficam dentro da seção do jogo
 
+  })
+}
+
+export function useDistribuicaoZebra(limiar: number, minZebras: number) {
+  return useQuery({
+    queryKey: ['zebra-distribuicao', limiar, minZebras],
+    queryFn: () =>
+      apiFetch<DistribuicaoZebraResponse>(`/grafos/zebra/distribuicao?limiar=${limiar}&minZebras=${minZebras}`),
+    staleTime: 5 * 60 * 1000,
   })
 }

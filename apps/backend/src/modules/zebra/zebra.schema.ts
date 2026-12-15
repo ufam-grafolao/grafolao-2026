@@ -71,6 +71,56 @@ export interface DetalheJogoZebraResponse {
   ousadosQueAcertaram: PalpiteNoJogo[]
 }
 
+// ─── Zebra pela distribuição dos palpites
+
+export type ResultadoJogo = 'CASA' | 'EMPATE' | 'VISITANTE'
+
+export interface PessoaZebra {
+  usuarioId: string
+  nome: string
+  avatarUrl: string | null
+}
+
+export interface JogoZebra {
+  id: string
+  rodada: string
+  dataHora: string
+  timeCasa: string | null
+  timeVisitante: string | null
+  golsCasa: number
+  golsVisitante: number
+  penalti: boolean
+  palpiteiros: number
+  contagem: Record<ResultadoJogo, number>
+  favorito: ResultadoJogo
+  resultadoReal: ResultadoJogo
+  diferenca: number
+  forca: number
+  acertaram: PessoaZebra[]
+}
+
+export interface LinhaZebrou extends PessoaZebra {
+  zebrasAcertadas: number
+  zebrasPalpitadas: number
+  forcaAcertada: number
+}
+
+export interface DistribuicaoZebraResponse {
+  limiar: number
+  minZebras: number
+  jogosConsiderados: number
+  zebras: JogoZebra[]
+  selecoes: { time: string; surpresas: number; forcaSurpresas: number; decepcoes: number; forcaDecepcoes: number }[]
+  rodadas: {
+    rodada: string
+    jogos: number
+    zebras: number
+    zebraDaRodada: JogoZebra | null
+    quemMaisZebrou: LinhaZebrou[]
+  }[]
+  ranking: (LinhaZebrou & { taxa: number; posicao: number })[]
+}
+
 // ─── JSON Schemas
 
 const numero = { type: 'number' }
@@ -141,4 +191,49 @@ export const detalheJogoZebraResponseSchema = {
     },
   },
   404: { type: 'object', properties: { erro: texto } },
+}
+
+const pessoaProps = { usuarioId: texto, nome: texto, avatarUrl: textoOuNulo }
+const contagemSchema = { type: 'object', properties: { CASA: inteiro, EMPATE: inteiro, VISITANTE: inteiro } }
+const jogoZebraSchema = {
+  type: 'object',
+  properties: {
+    id: texto, rodada: texto, dataHora: texto, timeCasa: textoOuNulo, timeVisitante: textoOuNulo,
+    golsCasa: inteiro, golsVisitante: inteiro, penalti: { type: 'boolean' }, palpiteiros: inteiro,
+    contagem: contagemSchema, favorito: texto, resultadoReal: texto, diferenca: numero, forca: numero,
+    acertaram: { type: 'array', items: { type: 'object', properties: pessoaProps } },
+  },
+}
+const zebrouProps = { ...pessoaProps, zebrasAcertadas: inteiro, zebrasPalpitadas: inteiro, forcaAcertada: numero }
+
+export const distribuicaoZebraResponseSchema = {
+  200: {
+    type: 'object',
+    properties: {
+      limiar: numero, minZebras: inteiro, jogosConsiderados: inteiro,
+      zebras: { type: 'array', items: jogoZebraSchema },
+      selecoes: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: { time: texto, surpresas: inteiro, forcaSurpresas: numero, decepcoes: inteiro, forcaDecepcoes: numero },
+        },
+      },
+      rodadas: {
+        type: 'array',
+        items: {
+          type: 'object',
+          properties: {
+            rodada: texto, jogos: inteiro, zebras: inteiro,
+            zebraDaRodada: { anyOf: [jogoZebraSchema, { type: 'null' }] },
+            quemMaisZebrou: { type: 'array', items: { type: 'object', properties: zebrouProps } },
+          },
+        },
+      },
+      ranking: {
+        type: 'array',
+        items: { type: 'object', properties: { ...zebrouProps, taxa: numero, posicao: inteiro } },
+      },
+    },
+  },
 }

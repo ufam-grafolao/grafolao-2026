@@ -1,8 +1,10 @@
 import { FastifyReply, FastifyRequest } from 'fastify'
 import { lerNumero } from '../../shared/utils/query.js'
 import { METRICAS_OUSADIA, type MetricaOusadia, type OrdemZebra } from './zebra.algoritmos.js'
+import { LIMIAR_PADRAO, MIN_ZEBRAS_PADRAO } from './zebra.distribuicao.js'
 import {
   JogoNaoEncontradoError,
+  buscarDistribuicaoZebra,
   buscarDetalheJogoZebra,
   buscarMstAgregada,
   buscarRankingZebra,
@@ -64,4 +66,19 @@ export async function detalheJogoZebraController(
     if (e instanceof JogoNaoEncontradoError) return reply.status(404).send({ erro: e.message })
     throw e
   }
+}
+
+// ─── GET /grafos/zebra/distribuicao?limiar=0.5&minZebras=5 ────────────────────
+// limiar: diferença mínima (fração do favorito − fração do resultado real) para ser zebra.
+// minZebras: mínimo de zebras palpitadas para entrar no ranking geral.
+
+export async function distribuicaoZebraController(
+  request: FastifyRequest<{ Querystring: { limiar?: string; minZebras?: string } }>,
+  reply: FastifyReply
+) {
+  const q = request.query
+  return reply.send(await buscarDistribuicaoZebra({
+    limiar: lerNumero(q.limiar, LIMIAR_PADRAO, { minimo: 0, maximo: 1 }),
+    minZebras: Math.round(lerNumero(q.minZebras, MIN_ZEBRAS_PADRAO, { minimo: 1 })),
+  }))
 }

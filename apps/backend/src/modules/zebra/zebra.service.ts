@@ -1,4 +1,6 @@
 import prisma from '../../db/prisma.js'
+import { getNomePt } from '../../shared/utils/nomes-times.js'
+import { ordenarRodadasPorData } from '../../shared/utils/ordenar-rodadas.js'
 import { distanciaMediaAgregada } from '../../shared/similaridade/similaridade-palpites.js'
 import {
   indiceDeZebra,
@@ -10,8 +12,20 @@ import {
   type OrdemZebra,
   type PalpiteJogo,
 } from './zebra.algoritmos.js'
+import {
+  analisarJogos,
+  compararZebras,
+  rankingGeralZebras,
+  resumirRodadas,
+  rodadaDoBolao,
+  zebrasPorSelecao,
+  type JogoAnalisado,
+  type JogoParaZebra,
+} from './zebra.distribuicao.js'
 import type {
   DetalheJogoZebraResponse,
+  DistribuicaoZebraResponse,
+  JogoZebra,
   MstAgregadaResponse,
   RankingZebraResponse,
 } from './zebra.schema.js'
@@ -153,5 +167,74 @@ export async function buscarDetalheJogoZebra(
     arestas: mst.arestas.map(e => ({ origem: e.a, destino: e.b, peso: e.peso })),
     pesoTotal: mst.pesoTotal,
     ousadosQueAcertaram: ousadosQueAcertaram(jogo.palpites, ousadia, limite).map(o => porId.get(o.usuarioId)!),
+  }
+}
+
+// ─── Zebra pela distribuição dos palpites (definição de 26/11/2026) ───────────
+//
+export async function buscarDistribuicaoZebra(params: {
+  limiar: number
+  minZebras: number
+}): Promise<DistribuicaoZebraResponse> {
+  const jogos = await prisma.jogo.findMany({
+    where: { status: 'ENCERRADO', resultado: { isNot: null } },
+    orderBy: [{ dataHora: 'asc' }, { id: 'asc' }],
+    select: {
+      id: true, rodada: true, dataHora: true,
+      timeCasa: { select: { nome: true } },
+      timeVisitante: { select: { nome: true } },
+      resultado: { select: { golsCasa: true, golsVisitante: true, penalti: true } },
+      palpites: { select: { usuarioId: true, golsCasa: true, golsVisitante: true } },
+    },
+  })
+  const usuarios = await prisma.usuario.findMany({ select: { id: true, nome: true, avatarUrl: true } })
+  const pessoa = new Map(usuarios.map(u => [u.id, { usuarioId: u.id, nome: u.nome, avatarUrl: u.avatarUrl }]))
+  const quem = (id: string) => pessoa.get(id) ?? { usuarioId: id, nome: id, avatarUrl: null }
+
+  const paraZebra: JogoParaZebra[] = jogos.map(j => ({
+    id: j.id,
+    rodada: rodadaDoBolao(j.rodada),
+    dataHora: j.dataHora,
+    timeCasa: j.timeCasa ? getNomePt(j.timeCasa.nome) : null,
+    timeVisitante: j.timeVisitante ? getNomePt(j.timeVisitante.nome) : null,
+    resultado: j.resultado!,
+    palpites: j.palpites,
+  }))
+  const ordemRodadas = ordenarRodadasPorData(paraZebra.map(j => ({ rodada: j.rodada, dataHora: j.dataHora })))
+  const analisados = analisarJogos(paraZebra, params.limiar)
+
+  const paraResposta = (a: JogoAnalisado): JogoZebra => ({
+    id: a.jogo.id,
+    rodada: a.jogo.rodada,
+    dataHora: a.jogo.dataHora.toISOString(),
+    timeCasa: a.jogo.timeCasa,
+    timeVisitante: a.jogo.timeVisitante,
+    golsCasa: a.jogo.resultado.golsCasa,
+    golsVisitante: a.jogo.resultado.golsVisitante,
+    penalti: a.jogo.resultado.penalti ?? false,
+    palpiteiros: a.palpiteiros,
+    contagem: a.contagem,
+    favorito: a.favorito,
+    resultadoReal: a.resultadoReal,
+    diferenca: a.diferenca,
+    forca: a.forca,
+    acertaram: a.acertaram.map(quem),
+  })
+
+  const zebras = analisados.filter(a => a.zebra).sort(compararZebras)
+  return {
+    limiar: params.limiar,
+    minZebras: params.minZebras,
+    jogosConsiderados: analisados.length,
+    zebras: zebras.map(paraResposta),
+    selecoes: zebrasPorSelecao(analisados),
+    rodadas: resumirRodadas(analisados, ordemRodadas).map(r => ({
+      rodada: r.rodada,
+      jogos: r.jogos,
+      zebras: r.zebras.length,
+      zebraDaRodada: r.zebras[0] ? paraResposta(r.zebras[0]) : null,
+      quemMaisZebrou: r.quemMaisZebrou.slice(0, 10).map(l => ({ ...l, ...quem(l.usuarioId) })),
+    })),
+    ranking: rankingGeralZebras(analisados, params.minZebras).map((l, i) => ({ ...l, ...quem(l.usuarioId), posicao: i + 1 })),
   }
 }

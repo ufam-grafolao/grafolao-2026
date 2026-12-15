@@ -1,16 +1,24 @@
 import { FastifyInstance, RouteHandlerMethod } from 'fastify'
 import {
   detalheJogoZebraController,
+  distribuicaoZebraController,
   mstAgregadaController,
   rankingZebraController,
 } from './zebra.controller.js'
 import {
   detalheJogoZebraResponseSchema,
+  distribuicaoZebraResponseSchema,
   mstAgregadaResponseSchema,
   rankingZebraResponseSchema,
 } from './zebra.schema.js'
 
 export async function zebraRoutes(app: FastifyInstance) {
+  // Zebras pela distribuição dos palpites: lista, por seleção, por rodada e ranking geral
+  app.get('/grafos/zebra/distribuicao', {
+    preHandler: [app.authenticate],
+    schema: { response: distribuicaoZebraResponseSchema },
+  }, distribuicaoZebraController as RouteHandlerMethod)
+
   // Ranking do Índice de Zebra (ousadia × pontos)
   app.get('/grafos/zebra/ranking', {
     preHandler: [app.authenticate],
