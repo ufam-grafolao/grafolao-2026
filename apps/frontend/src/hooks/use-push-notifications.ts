@@ -1,5 +1,4 @@
 import { useState, useEffect } from 'react'
-import { useAuth } from '@/hooks/use-auth'
 import { apiFetch } from '@/lib/api-client'
 
 function urlBase64ToUint8Array(base64String: string) {
@@ -14,18 +13,18 @@ async function getVapidKey(): Promise<string> {
   return data.key
 }
 
+function temSuporte() {
+  return 'serviceWorker' in navigator && 'PushManager' in window
+}
+
 type Estado = 'carregando' | 'sem-suporte' | 'negado' | 'inscrito' | 'nao-inscrito'
 
 export function usePushNotifications() {
-  const { token } = useAuth()
-  const [estado, setEstado] = useState<Estado>('carregando')
+  const [estado, setEstado] = useState<Estado>(() => (temSuporte() ? 'carregando' : 'sem-suporte'))
   const [processando, setProcessando] = useState(false)
 
   useEffect(() => {
-    if (!('serviceWorker' in navigator) || !('PushManager' in window)) {
-      setEstado('sem-suporte')
-      return
-    }
+    if (!temSuporte()) return
 
     navigator.serviceWorker.register('/sw.js').then(async () => {
       if (Notification.permission === 'denied') {

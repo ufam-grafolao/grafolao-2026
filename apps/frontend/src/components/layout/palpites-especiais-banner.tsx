@@ -14,15 +14,17 @@ const FALLBACK_PRAZO = new Date('2026-06-28T14:59:00-04:00')
 function useContagem(prazo: Date) {
   const [restante, setRestante] = useState(() => Math.max(0, prazo.getTime() - Date.now()))
 
+  // Depende do instante (número), não do Date: o Date é recriado a cada render.
+  const alvo = prazo.getTime()
   useEffect(() => {
-    if (restante <= 0) return
+    if (alvo <= Date.now()) return
     const id = setInterval(() => {
-      const diff = Math.max(0, prazo.getTime() - Date.now())
+      const diff = Math.max(0, alvo - Date.now())
       setRestante(diff)
       if (diff === 0) clearInterval(id)
     }, 1000)
     return () => clearInterval(id)
-  }, [prazo])
+  }, [alvo])
 
   const horas   = Math.floor(restante / 3_600_000)
   const minutos = Math.floor((restante % 3_600_000) / 60_000)
@@ -45,16 +47,13 @@ export function PalpitesEspeciaisBanner() {
   const prazo = config ? new Date(config.prazo) : FALLBACK_PRAZO
   const { horas, minutos, segundos, encerrado } = useContagem(prazo)
 
-  const [aberto, setAberto] = useState(false)
+  const [jaViu, setJaViu] = useState(() => localStorage.getItem(STORAGE_KEY) !== null)
 
-  useEffect(() => {
-    const jaViu = localStorage.getItem(STORAGE_KEY)
-    if (!jaViu && !encerrado) setAberto(true)
-  }, [encerrado])
+  const aberto = !jaViu && !encerrado
 
   function fechar() {
     localStorage.setItem(STORAGE_KEY, '1')
-    setAberto(false)
+    setJaViu(true)
   }
 
   function palpitar() {

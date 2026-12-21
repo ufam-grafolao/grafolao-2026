@@ -49,4 +49,5 @@ function Badge({
   })
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- variantes do shadcn, usadas por outros componentes
 export { Badge, badgeVariants }

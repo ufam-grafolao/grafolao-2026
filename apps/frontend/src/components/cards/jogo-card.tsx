@@ -4,7 +4,7 @@ import { Card, CardContent } from "../ui/card";
 import { Button } from "../ui/button";
 import { getBandeira } from "@/lib/bandeiras";
 import { getRodada } from "@/lib/rodada";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Input } from "../ui/input";
 import usePalpitar from "@/hooks/use-palpitar";
 import { Loader2 } from "lucide-react";
@@ -123,15 +123,17 @@ export default function JogoCard({ jogo, mostrarBotaoPalpite = false, palpitesEx
         })
     }
 
-    useEffect(() => {
-        if (palpiteExistente) {
-            setGolsCasa(palpiteExistente.golsCasa)
-            setGolsVisitante(palpiteExistente.golsVisitante)
-            setVencedorPenalti(palpiteExistente.vencedorPenalti ?? null)
-            setPalpiteConfirmado(true)
-            setPalpiteLiberado(true)
-        }
-    }, [palpiteExistente?.id])
+    // Carrega o palpite salvo quando ele chega (ou muda). Ajuste no próprio render,
+    // em vez de useEffect, para não renderizar duas vezes.
+    const [palpiteCarregadoId, setPalpiteCarregadoId] = useState<string | undefined>(undefined)
+    if (palpiteExistente && palpiteExistente.id !== palpiteCarregadoId) {
+        setPalpiteCarregadoId(palpiteExistente.id)
+        setGolsCasa(palpiteExistente.golsCasa)
+        setGolsVisitante(palpiteExistente.golsVisitante)
+        setVencedorPenalti(palpiteExistente.vencedorPenalti ?? null)
+        setPalpiteConfirmado(true)
+        setPalpiteLiberado(true)
+    }
 
     return (
         <Card id={`jogo-${jogo.id}`} className="max-w-100 min-h-50 hover:border-primary/50 transition-colors flex flex-col">

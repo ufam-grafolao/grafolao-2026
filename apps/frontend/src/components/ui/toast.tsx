@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useEffectEvent, useState } from 'react'
 import { CheckCircle, XCircle, AlertTriangle, Info, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 
@@ -95,8 +95,10 @@ function ToastItem({ id, type, title, desc, onDismiss }: ToastItemProps) {
     setTimeout(() => onDismiss(id), 180)
   }
 
+  // useEffectEvent: o timer usa o dismiss mais recente sem reiniciar a cada render.
+  const aoExpirar = useEffectEvent(dismiss)
   useEffect(() => {
-    const t = setTimeout(dismiss, 3500)
+    const t = setTimeout(aoExpirar, 3500)
     return () => clearTimeout(t)
   }, [])
 

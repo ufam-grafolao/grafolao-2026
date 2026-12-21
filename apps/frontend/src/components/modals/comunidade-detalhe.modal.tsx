@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Copy, Trash2, Loader2, Bell } from 'lucide-react'
+import { Copy, Trash2, Loader2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
