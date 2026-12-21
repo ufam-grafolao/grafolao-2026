@@ -70,13 +70,9 @@ jobs:
         run: npm run build --workspace=apps/frontend
 
   lint:
-    name: 'Lint (não bloqueante)'
+    name: 'Lint'
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # TODO: remover `continue-on-error` quando a branch chore/lint zerar os
-    # erros do ESLint (depois do redesign do frontend) e então exigir este
-    # job na proteção da main.
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
 
@@ -96,13 +92,13 @@ jobs:
           erros=$(node -e "const r=require('$RUNNER_TEMP/eslint.json');console.log(r.reduce((s,f)=>s+f.errorCount,0))")
           avisos=$(node -e "const r=require('$RUNNER_TEMP/eslint.json');console.log(r.reduce((s,f)=>s+f.warningCount,0))")
           {
-            echo "## Lint do frontend (não bloqueante)"
+            echo "## Lint do frontend"
             echo
             echo "- Erros: **$erros**"
             echo "- Avisos: **$avisos**"
           } >> "$GITHUB_STEP_SUMMARY"
           echo "erros=$erros avisos=$avisos"
           if [ "$erros" -gt 0 ]; then
-            echo "::warning::ESLint encontrou $erros erro(s) e $avisos aviso(s) (job não bloqueante)."
+            echo "::error::ESLint encontrou $erros erro(s) e $avisos aviso(s)."
             exit 1
           fi

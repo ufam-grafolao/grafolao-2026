@@ -7,7 +7,6 @@ import { useAuth } from '@/hooks/use-auth'
 import ComunidadeCard from '@/components/cards/comunidade-card'
 import CriarComunidadeModal from '@/components/modals/comunidade-criar.modal'
 import BuscarComunidadeModal from '@/components/modals/comunidade-buscar.modal'
-import ComunidadeDetalheModal from '@/components/modals/comunidade-detalhe.modal'
 import type { ComunidadeResponse } from '@/types/comunidade'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { useNavigate } from 'react-router-dom'
@@ -52,7 +51,7 @@ function ComunidadesGrid({
 }
 
 export default function ComunidadesPage() {
-  const { usuario, token } = useAuth()
+  const { usuario } = useAuth()
   const { data: comunidades, isLoading } = useComunidades()
 
   const navigate = useNavigate()

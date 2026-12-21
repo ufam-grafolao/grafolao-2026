@@ -4,11 +4,15 @@ import {
   ciclosController,
   caminhoMaisLongoController,
   evolucaoController,
+  conectividadeController,
+  caminhoTemporalController,
 } from './grafo-confrontos.controller.js'
 import {
   grafoConfrontosResponseSchema,
   ciclosResponseSchema,
   caminhoMaisLongoResponseSchema,
+  conectividadeResponseSchema,
+  caminhoTemporalResponseSchema,
 } from './grafo-confrontos.schema.js'
 
 export async function grafoConfrontosRoutes(app: FastifyInstance) {
@@ -34,4 +38,16 @@ export async function grafoConfrontosRoutes(app: FastifyInstance) {
   app.get('/grafos/confrontos/evolucao', {
     preHandler: [app.authenticate],
   }, evolucaoController as RouteHandlerMethod)
+
+  // Componentes fortemente conexas, κ e corte mínimo (substitui a contagem de ciclos)
+  app.get('/grafos/confrontos/conectividade', {
+    preHandler: [app.authenticate],
+    schema: { response: conectividadeResponseSchema },
+  }, conectividadeController as RouteHandlerMethod)
+
+  // Corrente de vitórias mais longa no tempo (programação dinâmica)
+  app.get('/grafos/confrontos/caminho-temporal', {
+    preHandler: [app.authenticate],
+    schema: { response: caminhoTemporalResponseSchema },
+  }, caminhoTemporalController as RouteHandlerMethod)
 }

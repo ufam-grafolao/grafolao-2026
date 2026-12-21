@@ -3,6 +3,8 @@ import type {
   GrafoConfrontosResponse,
   CicloResponse,
   CaminhoMaisLongoResponse,
+  CaminhoTemporalResponse,
+  ConectividadeResponse,
   EvolucaoRodadaResponse,
   ResultadoCaminhoMaisLongo,
 } from './grafo-confrontos.schema.js'
@@ -10,11 +12,17 @@ import {
   ORCAMENTO_PADRAO_MS,
   agregarSaldo,
   calcularPageRank,
-  caminhoMaisLongo,
   detectarCiclos,
+  arestasDeConfrontos,
+  confrontosBrutos,
   gerarConfrontosDoJogo,
 } from './grafo-confrontos.algoritmos.js'
-import type { ConfrontoAgregado } from './grafo-confrontos.algoritmos.js'
+import {
+  caminhoMaisLongoComLimite,
+  caminhoTemporalMaisLongo,
+  resumoConectividade,
+} from './grafo-confrontos.conectividade.js'
+import type { BaseConfrontos, ConfrontoAgregado } from './grafo-confrontos.algoritmos.js'
 import { ordenarRodadasPorData } from '../../shared/utils/ordenar-rodadas.js'
 
 
@@ -44,38 +52,43 @@ export async function construirConfrontosJogo(jogoId: string) {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// AGREGAÇÃO — calcula o saldo de confrontos (peso das arestas) a partir
-// dos confrontos brutos por jogo, conforme a Equação 2 do artigo:
-//   w(vi, vj) = vit(vi->vj) - vit(vj->vi)
+// LEITURA — o grafo é construído a partir dos PALPITES dos jogos encerrados
+// (arestasDeConfrontos), e não da tabela Confronto. A tabela continua sendo
+// gravada por construirConfrontosJogo, mas fica só como histórico: na
+// exportação de 2026-08-14, 53 dos 104 jogos encerrados não tinham confrontos
+// gravados, e o grafo lido dela ficava incompleto.
 //
-// Aceita um conjunto opcional de IDs permitidos (idsPermitidos) para
-// restringir a agregação ao subconjunto filtrado de participantes — usado
-// pela análise "com poda" (minPalpites). Sem esse filtro nas duas pontas
-// (vencedorId E perdedorId), arestas envolvendo usuários fora do filtro
-// "contaminariam" o saldo calculado para quem está dentro.
+// O saldo segue a Equação 2 do artigo: w(vi, vj) = vit(vi->vj) - vit(vj->vi).
+// Com minPalpites, as duas pontas precisam estar no recorte; senão arestas com
+// quem está fora "contaminariam" o saldo de quem está dentro.
 // ════════════════════════════════════════════════════════════════════════════
 
+async function carregarBaseConfrontos(): Promise<BaseConfrontos> {
+  const jogos = await prisma.jogo.findMany({
+    where: { status: 'ENCERRADO' },
+    select: { id: true, rodada: true, dataHora: true },
+  })
+  const [palpites, usuarios] = await Promise.all([
+    prisma.palpite.findMany({
+      where: { jogoId: { in: jogos.map(j => j.id) } },
+      select: { id: true, usuarioId: true, jogoId: true, pontos: true },
+    }),
+    prisma.usuario.findMany({ select: { id: true, criadoEm: true } }),
+  ])
+  return { jogos, palpites, usuarios }
+}
 
 async function agregarConfrontos(
-  rodada?: string,
-  idsPermitidos?: Set<string>
+  rodada: string | undefined,
+  idsPermitidos: Set<string> | undefined,
+  considerarAusencia: boolean
 ): Promise<ConfrontoAgregado[]> {
-  const where: Record<string, unknown> = rodada
-    ? { jogo: { rodada } }
-    : {}
-
-  if (idsPermitidos) {
-    const ids = Array.from(idsPermitidos)
-    where.vencedorId = { in: ids }
-    where.perdedorId = { in: ids }
-  }
-
-  const confrontos = await prisma.confronto.findMany({
-    where,
-    select: { vencedorId: true, perdedorId: true },
+  const base = await carregarBaseConfrontos()
+  return arestasDeConfrontos(base, {
+    rodadas: rodada === undefined ? undefined : [rodada],
+    idsPermitidos,
+    considerarAusencia,
   })
-
-  return agregarSaldo(confrontos)
 }
 
 
@@ -91,6 +104,7 @@ async function agregarConfrontos(
  */
 async function buscarUsuariosFiltrados(minPalpites: number = 0) {
   const usuarios = await prisma.usuario.findMany({
+    orderBy: { id: 'asc' },
     select: {
       id: true,
       nome: true,
@@ -106,12 +120,13 @@ async function buscarUsuariosFiltrados(minPalpites: number = 0) {
 
 export async function buscarGrafoConfrontos(
   rodada?: string,
-  minPalpites: number = 0
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
 ): Promise<GrafoConfrontosResponse> {
   const usuarios = await buscarUsuariosFiltrados(minPalpites)
   const vertices = usuarios.map(u => u.id)
   const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
-  const arestas = await agregarConfrontos(rodada, idsPermitidos)
+  const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
 
   const pageRankMap = calcularPageRank(vertices, arestas)
 
@@ -140,13 +155,14 @@ export async function buscarGrafoConfrontos(
 
 export async function buscarCiclos(
   rodada?: string,
-  minPalpites: number = 0
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
 ): Promise<CicloResponse[]> {
   const usuarios = await buscarUsuariosFiltrados(minPalpites)
   const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
   const vertices = usuarios.map(u => u.id)
   const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
-  const arestas = await agregarConfrontos(rodada, idsPermitidos)
+  const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
 
   const ciclos = detectarCiclos(vertices, arestas)
   console.log(`Ciclos encontrados: ${ciclos.length}`)
@@ -160,25 +176,101 @@ export async function buscarCiclos(
 export async function buscarCaminhoMaisLongo(
   rodada?: string,
   orcamentoMs?: number,
-  minPalpites: number = 0
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
 ): Promise<CaminhoMaisLongoResponse> {
   const usuarios = await buscarUsuariosFiltrados(minPalpites)
   const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
   const vertices = usuarios.map(u => u.id)
   const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
-  const arestas = await agregarConfrontos(rodada, idsPermitidos)
+  const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
 
-  const { caminhoIds, completou, tempoMs } = caminhoMaisLongo(
-    vertices,
-    arestas,
-    orcamentoMs ?? ORCAMENTO_PADRAO_MS
+  // Inserção + backtracking, com limite superior pela PD no grafo condensado
+  // (grafo-confrontos.conectividade.ts). `completou` continua significando
+  // "ótimo garantido", agora também quando o caminho atinge o limite.
+  const r = caminhoMaisLongoComLimite(vertices, arestas, orcamentoMs ?? ORCAMENTO_PADRAO_MS)
+
+  return {
+    participantes: r.caminhoIds.map(id => mapaNomes.get(id) ?? id),
+    tamanho: r.caminhoIds.length,
+    completou: r.otimoProvado,
+    limiteSuperior: r.limiteSuperior,
+    tempoMs: r.tempoMs,
+  }
+}
+
+/**
+ * Conectividade do grafo dirigido: componentes fortemente conexas, κ e corte
+ * mínimo da maior delas, e quem fica acima/abaixo dela no grafo condensado.
+ */
+export async function buscarConectividade(
+  rodada?: string,
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
+): Promise<ConectividadeResponse> {
+  const usuarios = await buscarUsuariosFiltrados(minPalpites)
+  const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
+  const nome = (id: string) => mapaNomes.get(id) ?? id
+  const vertices = usuarios.map(u => u.id)
+  const idsPermitidos = minPalpites > 0 ? new Set(vertices) : undefined
+  const arestas = await agregarConfrontos(rodada, idsPermitidos, considerarAusencia)
+
+  // Quem não tem nenhuma aresta (ex.: cadastrou depois de todos os jogos do recorte)
+  // não entra: viraria uma componente trivial sem significado.
+  const comAresta = new Set(arestas.flatMap(a => [a.vencedorId, a.perdedorId]))
+  const r = resumoConectividade(vertices.filter(v => comAresta.has(v)), arestas)
+
+  return {
+    totalComponentes: r.componentes.length,
+    tamanhosComponentes: r.componentes.map(c => c.length),
+    maiorComponente: {
+      tamanho: r.maior.tamanho,
+      kappa: r.maior.kappa,
+      grauMinimo: r.maior.grauMinimo,
+      corteMinimo: r.maior.corteMinimo.map(nome),
+      par: r.maior.par ? { de: nome(r.maior.par.de), para: nome(r.maior.par.para) } : null,
+    },
+    acima: r.acima.map(nome),
+    abaixo: r.abaixo.map(nome),
+    separados: r.separados.map(nome),
+    semConfrontos: vertices.filter(v => !comAresta.has(v)).map(nome).sort(),
+    tempoMs: r.maior.tempoMs,
+  }
+}
+
+/**
+ * Corrente de vitórias mais longa no tempo (PD): "A venceu B num jogo, B venceu C
+ * num jogo posterior…". criterio = 'jogo' (horário de início) ou 'rodada'.
+ */
+export async function buscarCaminhoTemporal(
+  criterio: 'jogo' | 'rodada' = 'jogo',
+  minPalpites: number = 0,
+  considerarAusencia: boolean = true
+): Promise<CaminhoTemporalResponse> {
+  const usuarios = await buscarUsuariosFiltrados(minPalpites)
+  const mapaNomes = new Map(usuarios.map(u => [u.id, u.nome]))
+  const idsPermitidos = minPalpites > 0 ? new Set(usuarios.map(u => u.id)) : undefined
+  const base = await carregarBaseConfrontos()
+
+  const jogoPorId = new Map(base.jogos.map(j => [j.id, j]))
+  const indiceRodada = new Map(ordenarRodadasPorData(base.jogos).map((r, i) => [r, i]))
+  const instante = (jogoId: string) => {
+    const jogo = jogoPorId.get(jogoId)!
+    return criterio === 'rodada' ? indiceRodada.get(jogo.rodada)! : new Date(jogo.dataHora).getTime()
+  }
+
+  const r = caminhoTemporalMaisLongo(
+    confrontosBrutos(base, { idsPermitidos, considerarAusencia })
+      .map(c => ({ vencedorId: c.vencedorId, perdedorId: c.perdedorId, instante: instante(c.jogoId) }))
   )
 
   return {
-    participantes: caminhoIds.map(id => mapaNomes.get(id) ?? id),
-    tamanho: caminhoIds.length,
-    completou,
-    tempoMs,
+    criterio,
+    participantes: r.caminhoIds.map(id => mapaNomes.get(id) ?? id),
+    elos: r.elos,
+    maximoPossivel: r.maximoPossivel,
+    saturou: r.saturou,
+    participantesDistintos: r.participantesDistintos,
   }
 }
 
@@ -186,7 +278,9 @@ export async function buscarCaminhoMaisLongo(
  * Calcula a evolução do PageRank rodada a rodada (G_1 ⊆ G_2 ⊆ ... ⊆ G_T),
  * para gerar gráficos de evolução temporal (bônus — Critério 06).
  */
-export async function buscarEvolucaoPorRodada(): Promise<EvolucaoRodadaResponse[]> {
+export async function buscarEvolucaoPorRodada(
+  considerarAusencia: boolean = true
+): Promise<EvolucaoRodadaResponse[]> {
   // A ordem das rodadas vem da data do primeiro jogo de cada uma (e não do nome,
   // pois "Matchday 10" vem antes de "Matchday 2" na ordem de texto).
   const jogos = await prisma.jogo.findMany({
@@ -198,42 +292,16 @@ export async function buscarEvolucaoPorRodada(): Promise<EvolucaoRodadaResponse[
   )
 
   const usuarios = await buscarUsuariosFiltrados(0)
+  const vertices = usuarios.map(u => u.id)
   const resultado: EvolucaoRodadaResponse[] = []
 
   const rodadasOrdenadas = ordenarRodadasPorData(jogos).filter(r => rodadasComJogoEncerrado.has(r))
+  // Uma leitura só; cada rodada acumulada é recortada em memória.
+  const base = await carregarBaseConfrontos()
 
   for (let i = 0; i < rodadasOrdenadas.length; i++) {
     const rodadasAcumuladas = rodadasOrdenadas.slice(0, i + 1)
-
-    const confrontos = await prisma.confronto.findMany({
-      where: { jogo: { rodada: { in: rodadasAcumuladas } } },
-      select: { vencedorId: true, perdedorId: true },
-    })
-
-    const contagem = new Map<string, number>()
-    for (const c of confrontos) {
-      const chave = `${c.vencedorId}::${c.perdedorId}`
-      contagem.set(chave, (contagem.get(chave) ?? 0) + 1)
-    }
-
-    const paresProcessados = new Set<string>()
-    const arestasAcumuladas: ConfrontoAgregado[] = []
-
-    for (const [chave] of contagem) {
-      const [a, b] = chave.split('::')
-      const parId = [a, b].sort().join('::')
-      if (paresProcessados.has(parId)) continue
-      paresProcessados.add(parId)
-
-      const vitoriasAB = contagem.get(`${a}::${b}`) ?? 0
-      const vitoriasBA = contagem.get(`${b}::${a}`) ?? 0
-      const saldo = vitoriasAB - vitoriasBA
-
-      if (saldo > 0) arestasAcumuladas.push({ vencedorId: a, perdedorId: b, peso: saldo })
-      else if (saldo < 0) arestasAcumuladas.push({ vencedorId: b, perdedorId: a, peso: -saldo })
-    }
-
-    const vertices = usuarios.map(u => u.id)
+    const arestasAcumuladas = arestasDeConfrontos(base, { rodadas: rodadasAcumuladas, considerarAusencia })
     const pageRankMap = calcularPageRank(vertices, arestasAcumuladas)
 
     const ranking = usuarios

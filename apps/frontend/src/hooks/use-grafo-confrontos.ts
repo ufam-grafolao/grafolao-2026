@@ -4,6 +4,9 @@ import type {
   GrafoConfrontosResponse,
   CicloResponse,
   CaminhoMaisLongoResponse,
+  CaminhoTemporalResponse,
+  ConectividadeResponse,
+  CriterioTemporal,
 } from '@/types/grafo-confrontos'
 
 export function useGrafoConfrontos(minPalpites: number) {
@@ -36,5 +39,27 @@ export function useCaminhoMaisLongo() {
           minPalpites > 0 ? `&minPalpites=${minPalpites}` : ''
         }`
       ),
+  })
+}
+
+export function useConectividadeConfrontos(minPalpites: number) {
+  return useQuery({
+    queryKey: ['conectividade-confrontos', minPalpites],
+    queryFn: () =>
+      apiFetch<ConectividadeResponse>(
+        `/grafos/confrontos/conectividade${minPalpites > 0 ? `?minPalpites=${minPalpites}` : ''}`
+      ),
+    staleTime: 5 * 60 * 1000,
+  })
+}
+
+export function useCaminhoTemporal(minPalpites: number, criterio: CriterioTemporal) {
+  return useQuery({
+    queryKey: ['caminho-temporal', minPalpites, criterio],
+    queryFn: () =>
+      apiFetch<CaminhoTemporalResponse>(
+        `/grafos/confrontos/caminho-temporal?criterio=${criterio}${minPalpites > 0 ? `&minPalpites=${minPalpites}` : ''}`
+      ),
+    staleTime: 5 * 60 * 1000,
   })
 }
