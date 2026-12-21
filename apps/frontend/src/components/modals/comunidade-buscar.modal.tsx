@@ -19,7 +19,6 @@ interface Props {
 }
 
 export default function BuscarComunidadeModal({ open, onClose }: Props) {
-  const [codigoInput, setCodigoInput] = useState('')
   const [alvo, setAlvo] = useState<ComunidadeComContagem | null>(null)
 
   const { data: resultados, isFetching, busca, setBusca } = useBuscarComunidades()
@@ -28,7 +27,6 @@ export default function BuscarComunidadeModal({ open, onClose }: Props) {
 
   function handleClose() {
     setBusca('')
-    setCodigoInput('')
     setAlvo(null)
     resetEntrar()
     resetSolicitar()
@@ -38,7 +36,6 @@ export default function BuscarComunidadeModal({ open, onClose }: Props) {
   function handleEscolher(c: ComunidadeComContagem) {
     if (c.membros.length > 0) return
     setAlvo(c)
-    setCodigoInput('')
     resetEntrar()
     resetSolicitar()
   }

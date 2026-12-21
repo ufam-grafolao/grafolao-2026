@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import {
   Dialog,
@@ -23,19 +23,15 @@ const CENARIOS = [
 export function MataMataModal() {
   const navigate = useNavigate()
   const { data: jogos } = useJogos()
-  const [aberto, setAberto] = useState(false)
+  const [jaViu, setJaViu] = useState(() => localStorage.getItem(STORAGE_KEY) !== null)
 
   const temMataMata = jogos?.some(j => !j.grupo) ?? false
 
-  useEffect(() => {
-    if (!temMataMata) return
-    const jaViu = localStorage.getItem(STORAGE_KEY)
-    if (!jaViu) setAberto(true)
-  }, [temMataMata])
+  const aberto = temMataMata && !jaViu
 
   function fechar() {
     localStorage.setItem(STORAGE_KEY, '1')
-    setAberto(false)
+    setJaViu(true)
   }
 
   function irParaPalpites() {

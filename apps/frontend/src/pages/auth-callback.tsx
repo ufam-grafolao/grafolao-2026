@@ -1,8 +1,6 @@
 import { useEffect } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import { useAuth } from '@/hooks/use-auth'
-import { API_URL } from '@/lib/env'
-import { QueryClient } from '@tanstack/react-query'
 import { useAuthMe } from '@/hooks/use-auth-me'
 
 export function AuthCallbackPage() {

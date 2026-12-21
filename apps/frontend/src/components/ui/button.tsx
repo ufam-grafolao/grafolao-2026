@@ -58,4 +58,5 @@ function Button({
   )
 }
 
+// eslint-disable-next-line react-refresh/only-export-components -- variantes do shadcn, usadas por outros componentes
 export { Button, buttonVariants }

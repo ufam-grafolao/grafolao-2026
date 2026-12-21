@@ -1,4 +1,4 @@
-import { Crown, Shield, MoreVertical, Loader2 } from 'lucide-react'
+import { Shield, MoreVertical, Loader2 } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import {
   DropdownMenu,
@@ -123,7 +123,7 @@ interface Props {
 
 export default function MembrosComunidade({ membros, meuRole, comunidadeId, meuId }: Props) {
 
-  const { mutate: sair, isPending: saindo } = useSairComunidade()
+  const { mutate: sair } = useSairComunidade()
 
   if (membros.length === 0) {
     return <p className="text-sm text-muted-foreground text-center py-8">Nenhum membro.</p>
