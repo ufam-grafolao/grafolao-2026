@@ -48,6 +48,8 @@ export function SecaoConectividade({
   }
   const total = camadas.reduce((s, c) => s + tamanho(c.chave), 0) || 1
   const visiveis = camadas.filter((c) => tamanho(c.chave) > 0)
+  // ?? 0: tolera backend antigo, sem o campo
+  const semConfrontos = dados.semConfrontos?.length ?? 0
 
   return (
     <section aria-labelledby="titulo-conectividade" className="flex flex-col gap-4 rounded-xl border border-border bg-card p-5">
@@ -82,6 +84,13 @@ export function SecaoConectividade({
             </li>
           ))}
         </ul>
+        {semConfrontos > 0 && (
+          <p className="mt-1.5 text-[13px] text-muted-foreground">
+            {semConfrontos === 1
+              ? '1 participante do recorte não tem nenhum confronto e fica de fora da faixa.'
+              : `${semConfrontos.toLocaleString('pt-BR')} participantes do recorte não têm nenhum confronto e ficam de fora da faixa.`}
+          </p>
+        )}
       </div>
 
       <dl className="grid grid-cols-1 gap-3 sm:grid-cols-3">

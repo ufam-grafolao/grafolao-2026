@@ -47,6 +47,7 @@ export interface ConectividadeResponse {
   /** são alcançados pela maior componente, sem alcançá-la */
   abaixo: string[]
   separados: string[]
+  semConfrontos: string[]
   tempoMs: number
 }
 
