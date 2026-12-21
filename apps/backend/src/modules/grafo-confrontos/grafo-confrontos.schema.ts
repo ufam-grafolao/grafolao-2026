@@ -48,6 +48,7 @@ export interface ConectividadeResponse {
   acima: string[]                   // alcançam a maior componente, sem serem alcançados
   abaixo: string[]                  // são alcançados por ela, sem alcançá-la
   separados: string[]
+  semConfrontos: string[]           // no recorte, mas sem nenhuma aresta: ficam fora da análise
   tempoMs: number
 }
 
@@ -155,6 +156,7 @@ export const conectividadeResponseSchema = {
       acima:     listaDeNomes,
       abaixo:    listaDeNomes,
       separados: listaDeNomes,
+      semConfrontos: listaDeNomes,
       tempoMs:   { type: 'integer' },
     },
   },

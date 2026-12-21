@@ -233,6 +233,7 @@ export async function buscarConectividade(
     acima: r.acima.map(nome),
     abaixo: r.abaixo.map(nome),
     separados: r.separados.map(nome),
+    semConfrontos: vertices.filter(v => !comAresta.has(v)).map(nome).sort(),
     tempoMs: r.maior.tempoMs,
   }
 }

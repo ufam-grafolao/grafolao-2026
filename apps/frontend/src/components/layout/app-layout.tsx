@@ -4,7 +4,6 @@ import {
   ClipboardList,
   Trophy,
   GitFork,
-  Network,
   Layers,
   Settings,
   LogOut,
@@ -68,10 +67,10 @@ const navPrincipal: ItemNav[] = [
 
 const navGrafos: ItemNav[] = [
   { titulo: 'Grafo de Confrontos', href: '/grafos/confrontos', icone: GitFork },
-  { titulo: 'Caminho Mínimo para o Título', href: '/grafos/dag', icone: Network },
+  // { titulo: 'Caminho Mínimo para o Título', href: '/grafos/dag', icone: Network },
   { titulo: 'Cliques e Panelinhas', href: '/grafos/cliques', icone: Layers },
   { titulo: 'Aventura da Zebra', href: '/grafos/mst', icone: Layers },
-  { titulo: 'Redes de Similaridades', href: '/grafos/redes', icone: Layers },
+  // { titulo: 'Redes de Similaridades', href: '/grafos/redes', icone: Layers },
 ]
 
 const navAdmin: ItemNav[] = [{ titulo: 'Administração', href: '/admin', icone: Settings }]

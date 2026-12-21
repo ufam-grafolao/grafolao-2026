@@ -19,7 +19,7 @@ import ChaveamentoPage from './pages/chaveamento'
 import GrafoConfrontosPage from './pages/grafo-confrontos'
 import GrafoPanelinhasPage from './pages/grafo-panelinhas'
 import GrafoZebraPage from './pages/grafo-zebra'
-import EmBrevePage from './pages/em-breve'
+// import EmBrevePage from './pages/em-breve'
 
 function GlobalLoading() {
   const isFetching = useIsFetching()
@@ -64,10 +64,10 @@ export default function App() {
             <Route path="/ajuda" element={<AjudaPage />} />
             <Route path="/sobre" element={<SobrePage />} />
             <Route path="/grafos/confrontos" element={<GrafoConfrontosPage/>} />
-            <Route path="/grafos/dag" element={<EmBrevePage titulo="Caminho Mínimo para o Título" />} />
+            {/* <Route path="/grafos/dag" element={<EmBrevePage titulo="Caminho Mínimo para o Título" />} /> */}
             <Route path="/grafos/cliques" element={<GrafoPanelinhasPage />} />
             <Route path="/grafos/mst" element={<GrafoZebraPage />} />
-            <Route path="/grafos/redes" element={<EmBrevePage titulo="Redes de Similaridades" descricao="Laços de palpites." />} />
+            {/* <Route path="/grafos/redes" element={<EmBrevePage titulo="Redes de Similaridades" descricao="Laços de palpites." />} /> */}
 
             {/* Rota admin */}
             <Route
